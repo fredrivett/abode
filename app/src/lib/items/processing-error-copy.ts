@@ -43,6 +43,11 @@ const COPY: Record<ProcessingErrorReason, ProcessingErrorCopy> = {
       "This document has too many pages for us to import. Try splitting it into smaller files.",
     retryable: false,
   },
+  ai_provider_unavailable: {
+    message:
+      "Our AI service is temporarily unavailable, so we couldn't analyse this. Try again later.",
+    retryable: true,
+  },
   unknown: {
     message: "Analysis failed. You can retry or delete the item.",
     retryable: true,

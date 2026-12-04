@@ -106,6 +106,22 @@ export function issueSpecs(): IssueSpec[] {
       },
     },
     {
+      key: "ai-skipped",
+      label: "Completed without AI enrichment",
+      description:
+        "Enrichment hit an AI provider outage (no credit, revoked key), so the item completed without tags or a text vector. Reprocess once the provider is back.",
+      severity: "incomplete",
+      // Tags are regenerated, not just re-embedded, so the full pipeline
+      repair: "full-pipeline",
+      where: {
+        processingStatus: "completed",
+        processingError: "ai_provider_unavailable",
+        // Only what the full-pipeline reprocess can re-run (URLs, image
+        // uploads); a document listed here could never be repaired from it
+        OR: [{ sourceType: "url" }, { kind: "image" }],
+      },
+    },
+    {
       key: "missing-visual-vector",
       label: "Missing visual vector",
       description:
