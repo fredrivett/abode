@@ -59,37 +59,52 @@ export type StartupImage = {
 function images(
   [width, height, ratio]: Screen,
   orientation: "portrait" | "landscape",
+  { matchHeight }: { matchHeight: boolean },
 ): StartupImage[] {
-  // device-width is always the portrait width; the image is the screen as the
-  // user holds it
+  // device-width and device-height are always the portrait ones; the image is
+  // the screen as the user holds it
   const [w, h] =
     orientation === "portrait"
       ? [width * ratio, height * ratio]
       : [height * ratio, width * ratio];
+  const heightQuery = matchHeight ? ` and (device-height: ${height}px)` : "";
   return (["light", "dark"] as const).map((scheme) => ({
     name: `${w}x${h}-${scheme}.png`,
     width: w,
     height: h,
     ratio,
     ...COLORS[scheme],
-    media: `(device-width: ${width}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: ${orientation}) and (prefers-color-scheme: ${scheme})`,
+    media: `(device-width: ${width}px)${heightQuery} and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: ${orientation}) and (prefers-color-scheme: ${scheme})`,
   }));
 }
 
-// The media queries leave out device-height: iOS 27 matches it against
+/** Every screen with a startup image, iPhones then iPads */
+export const STARTUP_SCREENS: readonly Screen[] = [...IPHONES, ...IPADS];
+
+// The media queries mostly leave out device-height: iOS 27 matches it against
 // Safari's window height when the app is added, not the screen's, so no image
-// matched and the app launched on black (https://webkit.org/b/326500). Screens
-// that share a width and pixel ratio would then match the same queries, so
-// only the first listed of them keeps an image (the 414pt @3x and 834pt @2x
-// ones). The others (8 Plus, iPad Air 10.5", iPad Pro/Air 11") get an image
-// sized for a taller screen, which iOS may scale or skip
-const SCREENS = [...IPHONES, ...IPADS].filter(
-  ([width, , ratio], i, all) =>
-    all.findIndex(([w, , r]) => w === width && r === ratio) === i,
-);
+// matched and the app launched on black (https://webkit.org/b/326500). A
+// screen that shares its width and pixel ratio with one listed before it (8
+// Plus, iPad Air 10.5", iPad Pro/Air 11") can't be told apart that way, so its
+// image matches on device-height too and comes first: iOS uses the first
+// match, so up to iOS 26 it gets its own image, and on iOS 27 it falls through
+// to the width-only one, sized for the taller screen
+const sharesWidth = ([width, , ratio]: Screen, i: number) =>
+  STARTUP_SCREENS.findIndex(([w, , r]) => w === width && r === ratio) !== i;
+
+function bothOrientations(screen: Screen, matchHeight: boolean) {
+  return [
+    ...images(screen, "portrait", { matchHeight }),
+    ...images(screen, "landscape", { matchHeight }),
+  ];
+}
 
 // Both orientations: the manifest allows any, so an app can launch held sideways
-export const STARTUP_IMAGES: StartupImage[] = SCREENS.flatMap((screen) => [
-  ...images(screen, "portrait"),
-  ...images(screen, "landscape"),
-]);
+export const STARTUP_IMAGES: StartupImage[] = [
+  ...STARTUP_SCREENS.filter(sharesWidth).flatMap((screen) =>
+    bothOrientations(screen, true),
+  ),
+  ...STARTUP_SCREENS.filter((screen, i) => !sharesWidth(screen, i)).flatMap(
+    (screen) => bothOrientations(screen, false),
+  ),
+];
