@@ -211,7 +211,10 @@ model Item {
   // stage means the reaper threshold only has to cover one stage's lifespan.
   processingStartedAt DateTime @default(now()) @map("processing_started_at")
 
-  // Why processing failed (only set when processingStatus = failed). Null otherwise.
+  // Why processing failed (set when processingStatus = failed). Also set to
+  // ai_provider_unavailable on a completed item whose AI enrichment was skipped
+  // during a provider outage, so /admin/processing can list it for reprocess.
+  // Null otherwise.
   processingError ProcessingErrorReason? @map("processing_error")
 
   // Source tracking

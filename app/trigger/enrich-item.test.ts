@@ -147,6 +147,8 @@ describe("enrichItemTask", () => {
       data: Record<string, unknown>;
     };
     expect(updateArg.data.processingStatus).toBe("completed");
+    // Marked so /admin/processing lists it for a reprocess
+    expect(updateArg.data.processingError).toBe("ai_provider_unavailable");
     // Earlier tags survive, and the embedding isn't attempted against a dead provider
     expect(updateArg.data).not.toHaveProperty("tags");
     expect(mockGenerateTextEmbedding).not.toHaveBeenCalled();
@@ -166,5 +168,51 @@ describe("enrichItemTask", () => {
       run({ ...ITEM, sourceText: "some article text" }),
     ).rejects.toThrow("model returned no tags");
     expect(mockItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it("completes and marks the item when only the embedding hits the outage", async () => {
+    mockIsOpenAiConfigured.mockReturnValue(true);
+    mockGenerateTags.mockResolvedValue(["design"]);
+    const noCredits = APIError.generate(
+      429,
+      { error: { code: "insufficient_quota", message: "No credits" } },
+      undefined,
+      new Headers(),
+    );
+    mockGenerateTextEmbedding.mockRejectedValue(noCredits);
+
+    const result = await run({ ...ITEM, sourceText: "some article text" });
+
+    // Completed with its tags, then marked once the embedding failed
+    expect(mockItemUpdate.mock.calls[0][0]).toMatchObject({
+      data: { processingStatus: "completed", tags: ["design"] },
+    });
+    expect(mockItemUpdate.mock.calls[1][0]).toMatchObject({
+      data: { processingError: "ai_provider_unavailable" },
+    });
+    expect(mockUpsertTextVector).not.toHaveBeenCalled();
+    expect(mockRecordAiUsage).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledWith(
+      noCredits,
+      "user-1",
+      expect.objectContaining({ degraded: "text_embedding" }),
+    );
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it("clears a stale reason on a normal completion", async () => {
+    mockIsOpenAiConfigured.mockReturnValue(true);
+    mockGenerateTags.mockResolvedValue(["design"]);
+    mockGenerateTextEmbedding.mockResolvedValue({
+      embedding: [0.1],
+      totalTokens: 1,
+    });
+    mockUpsertTextVector.mockResolvedValue("vec-1");
+
+    await run({ ...ITEM, sourceText: "some article text" });
+
+    expect(mockItemUpdate.mock.calls[0][0]).toMatchObject({
+      data: { processingStatus: "completed", processingError: null },
+    });
   });
 });

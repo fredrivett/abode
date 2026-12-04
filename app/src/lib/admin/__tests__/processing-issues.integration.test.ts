@@ -1,7 +1,12 @@
 /// <reference types="vitest/globals" />
 
 import { resetTestDatabase } from "@app/vitest.setup.db";
-import type { ItemKind, Prisma, ProcessingStatus } from "@prisma/client";
+import type {
+  ItemKind,
+  Prisma,
+  ProcessingErrorReason,
+  ProcessingStatus,
+} from "@prisma/client";
 import { getProcessingIssues } from "@/lib/admin/processing-issues";
 
 const HOUR = 60 * 60 * 1000;
@@ -17,6 +22,7 @@ describe("getProcessingIssues", () => {
     startedAgoMs?: number;
     coverFileKey?: string;
     tags?: string[];
+    processingError?: ProcessingErrorReason;
     withArticleDetails?: boolean;
     withNoteDetails?: boolean;
     noteContent?: string;
@@ -39,6 +45,7 @@ describe("getProcessingIssues", () => {
       processingStartedAt: new Date(Date.now() - (opts.startedAgoMs ?? 0)),
       coverFileKey: opts.coverFileKey ?? null,
       tags: opts.tags ?? [],
+      processingError: opts.processingError ?? null,
     };
     if (opts.imageDetails)
       data.imageDetails = {
@@ -141,6 +148,27 @@ describe("getProcessingIssues", () => {
     expect(m.get("missing-text-vector")).not.toContain(textless);
     expect(m.get("missing-text-vector")).not.toContain(note);
     expect(m.get("missing-text-vector")).toContain(noteWithBody);
+  });
+
+  test("ai-skipped lists completed items marked by a provider outage, not failed ones", async () => {
+    const skipped = await seed({
+      status: "completed",
+      kind: "webpage",
+      processingError: "ai_provider_unavailable",
+    });
+    // Failed for the same reason → the Failed group, not this one
+    const failed = await seed({
+      status: "failed",
+      kind: "webpage",
+      processingError: "ai_provider_unavailable",
+    });
+    // Completed without tags or a vector, but no outage → by design, not listed
+    const textless = await seed({ status: "completed", kind: "webpage" });
+
+    const m = await membership();
+    expect(m.get("ai-skipped")).toContain(skipped);
+    expect(m.get("ai-skipped")).not.toContain(failed);
+    expect(m.get("ai-skipped")).not.toContain(textless);
   });
 
   test("missing-visual-vector: images always, cover kinds only with a cover", async () => {

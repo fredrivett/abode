@@ -41,8 +41,9 @@ export const enrichItemTask = task({
 
     // Set when the AI provider is out (no credit, revoked key): the item still
     // completes, without tags or a text vector, like a deployment without
-    // OpenAI. It's reported so admins hear of it, and the missing text vector
-    // lists it on /admin/processing for a reprocess once the provider is back.
+    // OpenAI. It's reported so admins hear of it, and marked with
+    // processingError so /admin/processing lists it for a reprocess once the
+    // provider is back.
     let aiOutage = false;
     const reportAiOutage = (error: unknown, step: string) => {
       aiOutage = true;
@@ -96,6 +97,9 @@ export const enrichItemTask = task({
         data: {
           ...(preserveExistingTags ? {} : { tags }),
           processingStatus: "completed",
+          // Marks a degraded completion for /admin/processing; any other
+          // completion clears it
+          processingError: aiOutage ? "ai_provider_unavailable" : null,
         },
       });
 
@@ -125,6 +129,10 @@ export const enrichItemTask = task({
         } catch (error) {
           if (!isAiProviderOutage(error)) throw error;
           reportAiOutage(error, "text_embedding");
+          await db.item.update({
+            where: { id: itemId, userId },
+            data: { processingError: "ai_provider_unavailable" },
+          });
         }
 
         if (embedded) {
