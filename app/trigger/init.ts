@@ -2,7 +2,10 @@ import { tags, tasks } from "@trigger.dev/sdk";
 import { isOpenAiConfigured } from "../src/lib/embeddings";
 import { itemRunTags } from "../src/lib/items/run-tags";
 import { createLogger } from "../src/lib/logger.server";
-import { captureServerException } from "../src/lib/posthog-server";
+import {
+  captureServerException,
+  flushPostHog,
+} from "../src/lib/posthog-server";
 
 // Operator signal: enrichment runs in this worker, so surface a one-time boot
 // warning when OpenAI is unconfigured. Items are still captured and full-text
@@ -35,6 +38,20 @@ function isItemPayload(
 export function itemRunTagsForPayload(payload: unknown): string[] {
   return isItemPayload(payload) ? itemRunTags(payload) : [];
 }
+
+/**
+ * Global middleware: send PostHog events before each attempt ends. It wraps
+ * the run and its `onFailure`/`onComplete` hooks, so an item's final failure
+ * report (`reportItemFailure`) is delivered rather than dropped when the
+ * worker moves on — without it no worker exception ever reached PostHog.
+ */
+tasks.middleware("posthog-flush", async ({ next }) => {
+  try {
+    await next();
+  } finally {
+    await flushPostHog();
+  }
+});
 
 /**
  * Global hook: every run whose payload identifies an item self-tags with

@@ -55,6 +55,19 @@ export function captureServerException(
 }
 
 /**
+ * Sends every queued event, including exceptions still being built. Never
+ * throws: analytics delivery must not fail the work that reported it.
+ *
+ * `captureServerException` returns before anything is sent, so a process that
+ * ends right after it (a Trigger attempt) drops the event unless this runs.
+ */
+export async function flushPostHog(): Promise<void> {
+  try {
+    await posthogClient?.flush();
+  } catch {}
+}
+
+/**
  * Flushes pending events and shuts down the PostHog client.
  */
 export async function shutdownPostHog() {
