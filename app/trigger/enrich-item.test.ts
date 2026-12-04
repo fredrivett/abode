@@ -170,7 +170,7 @@ describe("enrichItemTask", () => {
     expect(mockItemUpdate).not.toHaveBeenCalled();
   });
 
-  it("completes and marks the item when only the embedding hits the outage", async () => {
+  it("completes without marking the item when only the embedding hits the outage", async () => {
     mockIsOpenAiConfigured.mockReturnValue(true);
     mockGenerateTags.mockResolvedValue(["design"]);
     const noCredits = APIError.generate(
@@ -183,12 +183,15 @@ describe("enrichItemTask", () => {
 
     const result = await run({ ...ITEM, sourceText: "some article text" });
 
-    // Completed with its tags, then marked once the embedding failed
+    // Completed with its tags and unmarked: the missing vector alone lists it
+    // for the cheap embedding heal, not a paid full re-run
+    expect(mockItemUpdate).toHaveBeenCalledTimes(1);
     expect(mockItemUpdate.mock.calls[0][0]).toMatchObject({
-      data: { processingStatus: "completed", tags: ["design"] },
-    });
-    expect(mockItemUpdate.mock.calls[1][0]).toMatchObject({
-      data: { processingError: "ai_provider_unavailable" },
+      data: {
+        processingStatus: "completed",
+        tags: ["design"],
+        processingError: null,
+      },
     });
     expect(mockUpsertTextVector).not.toHaveBeenCalled();
     expect(mockRecordAiUsage).not.toHaveBeenCalled();

@@ -23,6 +23,7 @@ describe("getProcessingIssues", () => {
     coverFileKey?: string;
     tags?: string[];
     processingError?: ProcessingErrorReason;
+    sourceType?: "url" | "upload";
     withArticleDetails?: boolean;
     withNoteDetails?: boolean;
     noteContent?: string;
@@ -46,6 +47,7 @@ describe("getProcessingIssues", () => {
       coverFileKey: opts.coverFileKey ?? null,
       tags: opts.tags ?? [],
       processingError: opts.processingError ?? null,
+      sourceType: opts.sourceType ?? null,
     };
     if (opts.imageDetails)
       data.imageDetails = {
@@ -154,6 +156,14 @@ describe("getProcessingIssues", () => {
     const skipped = await seed({
       status: "completed",
       kind: "webpage",
+      sourceType: "url",
+      processingError: "ai_provider_unavailable",
+    });
+    // An uploaded document can't be re-run from here, so it isn't offered
+    const document = await seed({
+      status: "completed",
+      kind: "document",
+      sourceType: "upload",
       processingError: "ai_provider_unavailable",
     });
     // Failed for the same reason → the Failed group, not this one
@@ -169,6 +179,7 @@ describe("getProcessingIssues", () => {
     expect(m.get("ai-skipped")).toContain(skipped);
     expect(m.get("ai-skipped")).not.toContain(failed);
     expect(m.get("ai-skipped")).not.toContain(textless);
+    expect(m.get("ai-skipped")).not.toContain(document);
   });
 
   test("missing-visual-vector: images always, cover kinds only with a cover", async () => {

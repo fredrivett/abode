@@ -128,11 +128,10 @@ export const enrichItemTask = task({
           embedded = await generateTextEmbedding(embeddingInput);
         } catch (error) {
           if (!isAiProviderOutage(error)) throw error;
+          // Tags were saved, so missing-text-vector lists the item for the
+          // cheap embedding heal; no marker, which would route it to a paid
+          // full re-run
           reportAiOutage(error, "text_embedding");
-          await db.item.update({
-            where: { id: itemId, userId },
-            data: { processingError: "ai_provider_unavailable" },
-          });
         }
 
         if (embedded) {

@@ -116,6 +116,9 @@ export function issueSpecs(): IssueSpec[] {
       where: {
         processingStatus: "completed",
         processingError: "ai_provider_unavailable",
+        // Only what the full-pipeline reprocess can re-run (URLs, image
+        // uploads); a document listed here could never be repaired from it
+        OR: [{ sourceType: "url" }, { kind: "image" }],
       },
     },
     {
