@@ -1,5 +1,6 @@
 import { logger } from "@trigger.dev/sdk";
 import db from "../src/lib/db";
+import { alertAdminsOfItemFailure } from "../src/lib/items/failure-alert";
 import {
   classifyFailureReason,
   isPermanentFailure,
@@ -69,13 +70,15 @@ export function itemFailureHooks(task: string) {
     }) => {
       reportItemFailure({ task, payload, error });
       const { itemId, userId } = payload;
-      await db.item.updateMany({
+      const reason = classifyFailureReason(error);
+      const { count } = await db.item.updateMany({
         where: { id: itemId, userId, processingStatus: { not: "completed" } },
-        data: {
-          processingStatus: "failed",
-          processingError: classifyFailureReason(error),
-        },
+        data: { processingStatus: "failed", processingError: reason },
       });
+      // Only a failure the user sees; a completed item's earlier result stands
+      if (count > 0) {
+        await alertAdminsOfItemFailure({ reason, task, itemId, error });
+      }
     },
   };
 }

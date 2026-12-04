@@ -11,6 +11,7 @@ import {
   isOpenAiConfigured,
   upsertTextVector,
 } from "../src/lib/embeddings";
+import { alertAdminsOfItemFailure } from "../src/lib/items/failure-alert";
 import { markProcessingActive } from "../src/lib/items/mark-processing-active";
 import { isAiProviderOutage } from "../src/lib/items/processing-error";
 import { captureServerException } from "../src/lib/posthog-server";
@@ -45,7 +46,7 @@ export const enrichItemTask = task({
     // processingError so /admin/processing lists it for a reprocess once the
     // provider is back.
     let aiOutage = false;
-    const reportAiOutage = (error: unknown, step: string) => {
+    const reportAiOutage = async (error: unknown, step: string) => {
       aiOutage = true;
       logger.warn("AI provider unavailable — completing without it", {
         itemId,
@@ -55,6 +56,12 @@ export const enrichItemTask = task({
         task: "enrich-item",
         itemId,
         degraded: step,
+      });
+      await alertAdminsOfItemFailure({
+        reason: "ai_provider_unavailable",
+        task: "enrich-item",
+        itemId,
+        error,
       });
     };
 
@@ -74,7 +81,7 @@ export const enrichItemTask = task({
           logger.log("Tags generated", { itemId, tagCount: tags.length });
         } catch (error) {
           if (!isAiProviderOutage(error)) throw error;
-          reportAiOutage(error, "tags");
+          await reportAiOutage(error, "tags");
         }
       } else if (sourceText) {
         logger.log("OpenAI not configured — skipping tag generation", {
@@ -131,7 +138,7 @@ export const enrichItemTask = task({
           // Tags were saved, so missing-text-vector lists the item for the
           // cheap embedding heal; no marker, which would route it to a paid
           // full re-run
-          reportAiOutage(error, "text_embedding");
+          await reportAiOutage(error, "text_embedding");
         }
 
         if (embedded) {
