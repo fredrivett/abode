@@ -208,6 +208,9 @@ describe("enrichItemTask", () => {
       "user-1",
       expect.objectContaining({ degraded: "text_embedding" }),
     );
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "ai_provider_unavailable" }),
+    );
     expect(result).toMatchObject({ success: true });
   });
 

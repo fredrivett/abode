@@ -74,6 +74,7 @@ describe("html escaping of user-controlled values", () => {
         reason: mark("reason"),
         task: mark("task"),
         error: mark("error"),
+        windowHours: 6,
       },
       fields: ["reason", "task", "error"],
     },

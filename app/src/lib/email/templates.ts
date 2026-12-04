@@ -212,6 +212,8 @@ export type AdminNotificationData =
       count?: number;
       /** The error's name and message, truncated; admin-only */
       error?: string;
+      /** Length of the dedupe window the alert was sent in */
+      windowHours: number;
     };
 
 /**
@@ -387,7 +389,7 @@ task: ${data.task}${affected}${data.error ? `\nerror: ${data.error}` : ""}${item
 
 all failing items: ${processingUrl}
 
-further failures for this reason are batched: the next email comes 6 hours from now at the earliest.
+more failures for this reason in the same ${data.windowHours}-hour window won't send another email.
 
 ${EMAIL_FOOTER}
 `;
@@ -401,7 +403,7 @@ ${EMAIL_FOOTER}
 
 <p>${htmlLink("all failing items", processingUrl)}</p>
 
-<p>further failures for this reason are batched: the next email comes 6 hours from now at the earliest.</p>
+<p>more failures for this reason in the same ${data.windowHours}-hour window won't send another email.</p>
 
 ${htmlFooter()}`;
 

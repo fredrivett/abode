@@ -15,7 +15,8 @@ const ALERT_REASONS: ReadonlySet<ProcessingErrorReason> = new Set([
 ]);
 
 /** At most one email per reason per window, however many items fail */
-const ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
+const ALERT_WINDOW_HOURS = 6;
+const ALERT_WINDOW_MS = ALERT_WINDOW_HOURS * 60 * 60 * 1000;
 
 // Enough for the cause (and a provider's own explanation), short of a stack dump
 const MAX_ERROR_LENGTH = 500;
@@ -77,8 +78,9 @@ export async function alertAdminsOfItemFailure({
         itemId,
         count,
         error: summarize(error),
+        windowHours: ALERT_WINDOW_HOURS,
       },
-      { idempotencyKey, idempotencyKeyTTL: "6h" },
+      { idempotencyKey, idempotencyKeyTTL: `${ALERT_WINDOW_HOURS}h` },
     );
   } catch (alertError) {
     captureServerException(alertError, undefined, {

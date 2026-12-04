@@ -73,9 +73,11 @@ describe("alertAdminsOfItemFailure", () => {
         itemId: "item-1",
         error: "Error: 429 You have no credits remaining",
       }),
-      expect.objectContaining({
+      {
         idempotencyKey: expect.stringMatching(/^hashed:item-failure-alert:/),
-      }),
+        // The key must outlive its whole window, or a later failure re-sends
+        idempotencyKeyTTL: "6h",
+      },
     );
   });
 
