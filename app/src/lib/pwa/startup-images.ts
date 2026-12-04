@@ -81,7 +81,8 @@ function images(
 // matched and the app launched on black (https://webkit.org/b/326500). Screens
 // that share a width and pixel ratio would then match the same queries, so
 // only the first listed of them keeps an image (the 414pt @3x and 834pt @2x
-// ones); the others get one a little off their height
+// ones). The others (8 Plus, iPad Air 10.5", iPad Pro/Air 11") get an image
+// sized for a taller screen, which iOS may scale or skip
 const SCREENS = [...IPHONES, ...IPADS].filter(
   ([width, , ratio], i, all) =>
     all.findIndex(([w, , r]) => w === width && r === ratio) === i,
