@@ -2986,6 +2986,18 @@ export function ItemDetailBody({
                         <AlertCircle className="mt-0.5 size-4 shrink-0" />
                         <p>{errorCopy.message}</p>
                       </div>
+                      {isAdmin && (
+                        <p className="mt-2 pl-6 font-mono text-xs opacity-80">
+                          {item.processingError ?? "unknown"} ·{" "}
+                          <Link
+                            href={`/admin/items/${item.id}`}
+                            target="_blank"
+                            className="underline hover:opacity-100"
+                          >
+                            See the error
+                          </Link>
+                        </p>
+                      )}
                     </div>
                     {canEdit && errorCopy.retryable && (
                       <Button

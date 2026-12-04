@@ -12,6 +12,7 @@ const row = (over: Partial<ItemRunRow> = {}): ItemRunRow => ({
   durationMs: 2000,
   costInCents: 1,
   parentRunId: null,
+  error: null,
   indent: 0,
   href: "https://dash.example/runs/run_1",
   ...over,
@@ -68,5 +69,28 @@ describe("ItemRunsCard", () => {
     const childCell = screen.getByText("enrich-item").closest("td");
     expect(rootCell?.querySelector("svg")).toBeNull();
     expect(childCell?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows a failed run's error under its row, and none for a run without one", () => {
+    render(
+      <ItemRunsCard
+        result={{
+          state: "ok",
+          runs: [
+            row({ id: "ok" }),
+            row({
+              id: "bad",
+              status: "FAILED",
+              error: "Error: 429 You have no credits remaining.",
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Error: 429 You have no credits remaining."),
+    ).toBeInTheDocument();
+    // Header row, two runs, and exactly one error row
+    expect(screen.getAllByRole("row")).toHaveLength(4);
   });
 });
