@@ -67,6 +67,16 @@ describe("html escaping of user-controlled values", () => {
       },
       fields: ["email", "username", "adminEmail"],
     },
+    {
+      // A provider's error text is outside input
+      data: {
+        type: "item_processing_failed",
+        reason: mark("reason"),
+        task: mark("task"),
+        error: mark("error"),
+      },
+      fields: ["reason", "task", "error"],
+    },
   ])(
     "admin $data.type notification escapes every user field",
     ({ data, fields }) => {

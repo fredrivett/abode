@@ -172,7 +172,8 @@ export type AdminNotificationType =
   | "waitlist_signup"
   | "user_invited"
   | "account_created"
-  | "account_deleted";
+  | "account_deleted"
+  | "item_processing_failed";
 
 export type AdminNotificationData =
   | {
@@ -201,6 +202,16 @@ export type AdminNotificationData =
       username: string;
       deletedBy: "self" | "admin";
       adminEmail?: string;
+    }
+  | {
+      type: "item_processing_failed";
+      /** A ProcessingErrorReason */
+      reason: string;
+      task: string;
+      itemId?: string;
+      count?: number;
+      /** The error's name and message, truncated; admin-only */
+      error?: string;
     };
 
 /**
@@ -355,6 +366,42 @@ deleted by: ${data.deletedBy}`;
       }
 
       html += `</p>
+
+${htmlFooter()}`;
+
+      return { subject, text, html };
+    }
+
+    case "item_processing_failed": {
+      const base = getAppBaseUrl();
+      const processingUrl = `${base}/admin/processing`;
+      const itemUrl = data.itemId ? `${base}/admin/items/${data.itemId}` : null;
+      const subject = `[abode] items failing: ${data.reason}`;
+      const affected =
+        data.count !== undefined ? `\nitems affected: ${data.count}` : "";
+
+      const text = `item processing is failing
+
+reason: ${data.reason}
+task: ${data.task}${affected}${data.error ? `\nerror: ${data.error}` : ""}${itemUrl ? `\nitem: ${itemUrl}` : ""}
+
+all failing items: ${processingUrl}
+
+further failures for this reason are batched: the next email comes 6 hours from now at the earliest.
+
+${EMAIL_FOOTER}
+`;
+
+      const html = `<p><strong>item processing is failing</strong></p>
+
+<p>
+<strong>reason:</strong> ${escapeHtml(data.reason)}<br>
+<strong>task:</strong> ${escapeHtml(data.task)}${data.count !== undefined ? `<br><strong>items affected:</strong> ${data.count}` : ""}${data.error ? `<br><strong>error:</strong> <code>${escapeHtml(data.error)}</code>` : ""}${itemUrl ? `<br><strong>item:</strong> ${htmlLink(data.itemId ?? "", itemUrl)}` : ""}
+</p>
+
+<p>${htmlLink("all failing items", processingUrl)}</p>
+
+<p>further failures for this reason are batched: the next email comes 6 hours from now at the earliest.</p>
 
 ${htmlFooter()}`;
 
