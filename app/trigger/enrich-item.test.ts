@@ -1,3 +1,4 @@
+import { APIError } from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the side-effecting edges (db, Trigger SDK, OpenAI calls) and keep the
@@ -128,5 +129,42 @@ describe("enrichItemTask", () => {
       expect.objectContaining({ provider: "openai" }),
     );
     expect(result).toMatchObject({ success: true, tagCount: 2 });
+  });
+
+  it("completes without tags or a vector when the AI provider is out of credit", async () => {
+    mockIsOpenAiConfigured.mockReturnValue(true);
+    const noCredits = APIError.generate(
+      429,
+      { error: { code: "insufficient_quota", message: "No credits" } },
+      undefined,
+      new Headers(),
+    );
+    mockGenerateTags.mockRejectedValue(noCredits);
+
+    const result = await run({ ...ITEM, sourceText: "some article text" });
+
+    const updateArg = mockItemUpdate.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(updateArg.data.processingStatus).toBe("completed");
+    // Earlier tags survive, and the embedding isn't attempted against a dead provider
+    expect(updateArg.data).not.toHaveProperty("tags");
+    expect(mockGenerateTextEmbedding).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledWith(
+      noCredits,
+      "user-1",
+      expect.objectContaining({ itemId: "item-1", degraded: "tags" }),
+    );
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it("still fails the attempt on any other error", async () => {
+    mockIsOpenAiConfigured.mockReturnValue(true);
+    mockGenerateTags.mockRejectedValue(new Error("model returned no tags"));
+
+    await expect(
+      run({ ...ITEM, sourceText: "some article text" }),
+    ).rejects.toThrow("model returned no tags");
+    expect(mockItemUpdate).not.toHaveBeenCalled();
   });
 });

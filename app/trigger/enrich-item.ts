@@ -12,6 +12,8 @@ import {
   upsertTextVector,
 } from "../src/lib/embeddings";
 import { markProcessingActive } from "../src/lib/items/mark-processing-active";
+import { isAiProviderOutage } from "../src/lib/items/processing-error";
+import { captureServerException } from "../src/lib/posthog-server";
 import { itemFailureHooks } from "./item-failure";
 import type { syncItemToRoomsTask } from "./sync-item-to-rooms";
 
@@ -37,6 +39,24 @@ export const enrichItemTask = task({
 
     logger.log("Starting item enrichment", { itemId, userId });
 
+    // Set when the AI provider is out (no credit, revoked key): the item still
+    // completes, without tags or a text vector, like a deployment without
+    // OpenAI. It's reported so admins hear of it, and the missing text vector
+    // lists it on /admin/processing for a reprocess once the provider is back.
+    let aiOutage = false;
+    const reportAiOutage = (error: unknown, step: string) => {
+      aiOutage = true;
+      logger.warn("AI provider unavailable — completing without it", {
+        itemId,
+        step,
+      });
+      captureServerException(error, userId, {
+        task: "enrich-item",
+        itemId,
+        degraded: step,
+      });
+    };
+
     try {
       let tags: string[] = [];
 
@@ -48,8 +68,13 @@ export const enrichItemTask = task({
           itemId,
           sourceTextLength: sourceText.length,
         });
-        tags = await generateTagsFromText(sourceText);
-        logger.log("Tags generated", { itemId, tagCount: tags.length });
+        try {
+          tags = await generateTagsFromText(sourceText);
+          logger.log("Tags generated", { itemId, tagCount: tags.length });
+        } catch (error) {
+          if (!isAiProviderOutage(error)) throw error;
+          reportAiOutage(error, "tags");
+        }
       } else if (sourceText) {
         logger.log("OpenAI not configured — skipping tag generation", {
           itemId,
@@ -64,7 +89,8 @@ export const enrichItemTask = task({
       // OpenAI) `tags` is empty; don't overwrite an item's existing tags with []
       // on a reprocess — preserve prior enrichment. When OpenAI is configured,
       // keep the existing behavior (tags are always written).
-      const preserveExistingTags = tags.length === 0 && !isOpenAiConfigured();
+      const preserveExistingTags =
+        tags.length === 0 && (!isOpenAiConfigured() || aiOutage);
       await db.item.update({
         where: { id: itemId, userId },
         data: {
@@ -81,7 +107,7 @@ export const enrichItemTask = task({
       // Build embedding text from tags + source text
       const rawEmbeddingText = buildEmbeddingText(tags, sourceText);
 
-      if (rawEmbeddingText && isOpenAiConfigured()) {
+      if (rawEmbeddingText && isOpenAiConfigured() && !aiOutage) {
         const embeddingInput = truncateToTokenLimit(
           rawEmbeddingText,
           EMBEDDING_TOKEN_LIMIT,
@@ -92,32 +118,40 @@ export const enrichItemTask = task({
           embeddingInputLength: embeddingInput.length,
         });
 
-        const { embedding: textEmbedding, totalTokens } =
-          await generateTextEmbedding(embeddingInput);
+        let embedded: Awaited<ReturnType<typeof generateTextEmbedding>> | null =
+          null;
+        try {
+          embedded = await generateTextEmbedding(embeddingInput);
+        } catch (error) {
+          if (!isAiProviderOutage(error)) throw error;
+          reportAiOutage(error, "text_embedding");
+        }
 
-        // Record the billed embedding call before persistence — a failure of
-        // the DB write below must not drop the cost of a request already made.
-        recordAiUsage({
-          userId,
-          itemId,
-          provider: "openai",
-          operation: "text_embedding",
-          model: "text-embedding-3-small",
-          totalTokens,
-          source: "ingestion",
-        });
+        if (embedded) {
+          // Record the billed embedding call before persistence — a failure of
+          // the DB write below must not drop the cost of a request already made.
+          recordAiUsage({
+            userId,
+            itemId,
+            provider: "openai",
+            operation: "text_embedding",
+            model: "text-embedding-3-small",
+            totalTokens: embedded.totalTokens,
+            source: "ingestion",
+          });
 
-        const textVectorId = await upsertTextVector({
-          itemId,
-          userId,
-          model: "text-embedding-3-small",
-          embedding: textEmbedding,
-        });
+          const textVectorId = await upsertTextVector({
+            itemId,
+            userId,
+            model: "text-embedding-3-small",
+            embedding: embedded.embedding,
+          });
 
-        logger.log("Text embedding stored", { itemId, textVectorId });
+          logger.log("Text embedding stored", { itemId, textVectorId });
+        }
       } else if (rawEmbeddingText) {
         logger.log(
-          "OpenAI not configured — skipping text embedding (semantic search disabled for this item)",
+          "OpenAI not configured or unavailable — skipping text embedding (semantic search disabled for this item)",
           { itemId },
         );
       } else {
