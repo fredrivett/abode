@@ -45,6 +45,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { UploadDialog } from "@/components/upload-dialog";
 import { useModifierKeySymbol } from "@/hooks/use-modifier-key-symbol";
 import { signOut } from "@/lib/actions/auth";
+import { DENSITY_LEVELS, type DensityLevel } from "@/lib/grid-density";
 import { matchesShortcut } from "@/lib/keyboard";
 import { emptySearchState, useSearch } from "@/lib/search";
 import { removeSpan, type Suggestion } from "@/lib/search/detect-suggestions";
@@ -67,8 +68,6 @@ import {
 } from "@/lib/theme";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import {
-  DENSITY_LEVELS,
-  type DensityLevel,
   getDensityIndex,
   useGridDensityStore,
 } from "@/stores/grid-density-store";
