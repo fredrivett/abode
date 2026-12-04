@@ -1,4 +1,5 @@
-// Server-safe (no "use client"), so server code can read them too
+// Server-safe (no "use client"): the root layout inlines GRID_DENSITY_INIT_SCRIPT
+// built from these, and the store and hooks read them on the client
 
 export const DENSITY_LEVELS = [
   "micro",
@@ -81,3 +82,50 @@ export const DENSITY_CONFIG: Record<
 export const LG_BREAKPOINT = 1024;
 
 export const DEFAULT_DENSITY: DensityLevel = "normal";
+
+/** localStorage key the density store persists to (zustand `persist`) */
+export const GRID_DENSITY_STORAGE_KEY = "abode:grid-density";
+
+/**
+ * CSS variables on the document root carrying the chosen density's column
+ * width, gap and card radius per breakpoint, so markup rendered before the store hydrates
+ * (the dashboard's server-rendered loading skeleton) lays out at the user's zoom
+ */
+export function gridDensityCssVars(
+  density: DensityLevel,
+): Record<string, string> {
+  const { default: base, lg } = DENSITY_CONFIG[density];
+  return {
+    "--grid-frame-width": `${base.frameWidth}px`,
+    "--grid-gap": `${base.gap}px`,
+    "--grid-radius": `${base.borderRadius}px`,
+    "--grid-frame-width-lg": `${lg.frameWidth}px`,
+    "--grid-gap-lg": `${lg.gap}px`,
+    "--grid-radius-lg": `${lg.borderRadius}px`,
+  };
+}
+
+/** Writes {@link gridDensityCssVars} to the document root */
+export function applyGridDensityVars(density: DensityLevel): void {
+  const root = document.documentElement;
+  for (const [name, value] of Object.entries(gridDensityCssVars(density))) {
+    root.style.setProperty(name, value);
+  }
+}
+
+const VARS_BY_LEVEL = Object.fromEntries(
+  DENSITY_LEVELS.map((level) => [level, gridDensityCssVars(level)]),
+);
+
+/**
+ * Blocking `<head>` script that mirrors {@link applyGridDensityVars} for the
+ * persisted density before first paint, since the server can't see
+ * localStorage. Built from static constants only, so it's safe to inline
+ */
+export const GRID_DENSITY_INIT_SCRIPT = `(function(){try{
+var v=${JSON.stringify(VARS_BY_LEVEL)};
+var d=${JSON.stringify(DEFAULT_DENSITY)};
+try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(GRID_DENSITY_STORAGE_KEY)}));var p=s&&s.state&&s.state.density;if(typeof p==="string"&&Object.prototype.hasOwnProperty.call(v,p)){d=p;}}catch(e){}
+var r=document.documentElement.style;
+for(var k in v[d]){r.setProperty(k,v[d][k]);}
+}catch(e){}})();`;

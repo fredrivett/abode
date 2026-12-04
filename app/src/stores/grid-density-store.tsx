@@ -6,10 +6,12 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Button } from "@/components/ui/button";
 import {
+  applyGridDensityVars,
   DEFAULT_DENSITY,
   DENSITY_LABELS,
   DENSITY_LEVELS,
   type DensityLevel,
+  GRID_DENSITY_STORAGE_KEY,
 } from "@/lib/grid-density";
 import { useCommandPaletteStore } from "./command-palette-store";
 
@@ -32,6 +34,7 @@ export const useGridDensityStore = create<GridDensityState>()(
       hasHydrated: false,
       setDensity: (density) => {
         set({ density });
+        applyGridDensityVars(density);
         toast.custom(
           () => (
             <div className="flex w-full items-center justify-between gap-12 rounded-lg border bg-background p-4 shadow-lg">
@@ -60,7 +63,7 @@ export const useGridDensityStore = create<GridDensityState>()(
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
     }),
     {
-      name: "abode:grid-density",
+      name: GRID_DENSITY_STORAGE_KEY,
       partialize: (state) => ({ density: state.density }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
