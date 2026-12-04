@@ -1,4 +1,5 @@
 import { logger, schedules } from "@trigger.dev/sdk";
+import { alertAdminsOfItemFailure } from "../src/lib/items/failure-alert";
 import {
   reapStuckItems,
   STUCK_ITEM_THRESHOLD_MS,
@@ -23,6 +24,13 @@ export const reapStuckItemsTask = schedules.task({
         reaped,
         olderThan: olderThan.toISOString(),
       });
+      if (reaped > 0) {
+        await alertAdminsOfItemFailure({
+          reason: "stalled",
+          task: "reap-stuck-items",
+          count: reaped,
+        });
+      }
       return { success: true, reaped };
     } catch (error) {
       logger.error("Stuck-items sweep failed", { error });

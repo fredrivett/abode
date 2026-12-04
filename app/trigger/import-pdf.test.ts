@@ -81,6 +81,10 @@ vi.mock("./analyze-image", () => ({
   formatStorageError: String,
 }));
 vi.mock("./queues", () => ({ documentImportQueue: {} }));
+vi.mock("../src/lib/items/failure-alert", () => ({
+  alertAdminsOfItemFailure: vi.fn(),
+}));
+
 vi.mock("../src/lib/posthog-server", () => ({
   getPostHogClient: () => ({ capture: m.capture }),
   captureServerException: vi.fn(),
@@ -411,6 +415,7 @@ describe("importPdfTask", () => {
   });
 
   it("marks the item failed and reports it once no retry is left", async () => {
+    m.updateManyItems.mockResolvedValue({ count: 1 });
     await storePdf(new TextEncoder().encode("not a pdf"));
     const { error } = await runToFailure();
     // Nothing is reported or marked on the attempt itself

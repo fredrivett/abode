@@ -67,6 +67,11 @@ vi.mock("../src/lib/posthog-server", () => ({
   captureServerException: mockCapture,
 }));
 
+const mockAlert = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/items/failure-alert", () => ({
+  alertAdminsOfItemFailure: mockAlert,
+}));
+
 import { enrichItemTask } from "./enrich-item";
 
 type TaskWithRun = {
@@ -157,6 +162,9 @@ describe("enrichItemTask", () => {
       "user-1",
       expect.objectContaining({ itemId: "item-1", degraded: "tags" }),
     );
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "ai_provider_unavailable" }),
+    );
     expect(result).toMatchObject({ success: true });
   });
 
@@ -199,6 +207,9 @@ describe("enrichItemTask", () => {
       noCredits,
       "user-1",
       expect.objectContaining({ degraded: "text_embedding" }),
+    );
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "ai_provider_unavailable" }),
     );
     expect(result).toMatchObject({ success: true });
   });

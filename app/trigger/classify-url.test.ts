@@ -85,6 +85,11 @@ vi.mock("../src/lib/item-details", () => ({
   pruneStaleItemDetails: mockPruneStaleDetails,
 }));
 
+const mockAlert = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/items/failure-alert", () => ({
+  alertAdminsOfItemFailure: mockAlert,
+}));
+
 vi.mock("../src/lib/posthog-server", () => ({
   captureServerException: vi.fn(),
 }));
@@ -500,6 +505,7 @@ describe("classifyUrlTask — failures", () => {
   });
 
   it("marks the item failed with its reason once no retry is left", async () => {
+    mockItemUpdateMany.mockResolvedValue({ count: 1 });
     await hooks.onFailure({
       payload: { itemId: "item_1", userId: "user_1", url: ARTICLE_URL },
       error: new FetchError(404),
@@ -513,5 +519,19 @@ describe("classifyUrlTask — failures", () => {
       },
       data: { processingStatus: "failed", processingError: "source_not_found" },
     });
+    // A dead link is the source's doing; the alert decides to stay quiet
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "source_not_found" }),
+    );
+  });
+
+  it("doesn't alert when the item had already completed", async () => {
+    mockItemUpdateMany.mockResolvedValue({ count: 0 });
+    mockAlert.mockClear();
+    await hooks.onFailure({
+      payload: { itemId: "item_1", userId: "user_1", url: ARTICLE_URL },
+      error: new Error("boom"),
+    });
+    expect(mockAlert).not.toHaveBeenCalled();
   });
 });

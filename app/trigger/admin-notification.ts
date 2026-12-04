@@ -10,7 +10,7 @@ import {
  * Sends an email notification to all admin users.
  *
  * Delivers in parallel to all admins and reports partial success if some
- * emails fail.
+ * emails fail; throws (so Trigger retries) when none was delivered.
  */
 export const adminNotificationTask = task({
   id: "admin-notification",
@@ -71,8 +71,17 @@ export const adminNotificationTask = task({
       failed: failedEmails.length,
     });
 
+    // Throw so Trigger retries delivery: callers dedupe on this run (the
+    // item-failure alert holds its window on it), so a run that sent nothing
+    // must not end as if it had
+    if (successfulEmails === 0) {
+      throw new Error(
+        `No admin notification delivered (${failedEmails.length} failed)`,
+      );
+    }
+
     return {
-      success: successfulEmails > 0,
+      success: true,
       emailsSent: successfulEmails,
       totalAdmins: adminEmails.length,
     };

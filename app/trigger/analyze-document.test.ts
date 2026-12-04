@@ -64,6 +64,11 @@ vi.mock("../src/lib/embeddings", () => ({
 vi.mock("../src/lib/items/mark-processing-active", () => ({
   markProcessingActive: m.markProcessingActive,
 }));
+const mockAlert = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/items/failure-alert", () => ({
+  alertAdminsOfItemFailure: mockAlert,
+}));
+
 vi.mock("../src/lib/posthog-server", () => ({
   captureServerException: m.capture,
 }));
@@ -288,7 +293,8 @@ describe("analyzeDocumentTask", () => {
     expect(m.updateManyItems).not.toHaveBeenCalled();
   });
 
-  it("marks the item failed once no retry is left", async () => {
+  it("marks the item failed once no retry is left, and alerts admins", async () => {
+    m.updateManyItems.mockResolvedValue({ count: 1 });
     await (analyzeDocumentTask as unknown as TaskWithRun).onFailure({
       payload: { itemId: "item-1", userId: "user-1" },
       error: new Error("Failed to download page"),
@@ -301,6 +307,10 @@ describe("analyzeDocumentTask", () => {
       },
       data: { processingStatus: "failed", processingError: "unknown" },
     });
+    // An unexplained failure is an admin's to look at
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "unknown", itemId: "item-1" }),
+    );
   });
 });
 
