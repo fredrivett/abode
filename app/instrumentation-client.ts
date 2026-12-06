@@ -4,13 +4,18 @@ import { POSTHOG_PRIVACY_CONFIG } from "@/lib/analytics/posthog-privacy-config";
 import { createLogger } from "@/lib/logger.client";
 import { getDisplayMode } from "@/lib/pwa/display-mode";
 import { captureInstallPrompt } from "@/lib/pwa/install-prompt";
+import { LAUNCH_PAGE } from "@/lib/pwa/launch";
 
 const log = createLogger("posthog");
 
 // Before hydration: Chromium can fire beforeinstallprompt as soon as the page loads
 captureInstallPrompt();
 
-if (POSTHOG_KEY) {
+if (!POSTHOG_KEY) {
+  if (!isDevelopment) log.warn("PostHog key not set, analytics disabled");
+} else if (window.location.pathname !== LAUNCH_PAGE) {
+  // Not on the launch skeleton: it hands straight on to the dashboard, and
+  // its pageview would count every launch twice
   posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
     // Include the defaults option for optimal behavior
@@ -37,6 +42,4 @@ if (POSTHOG_KEY) {
       }
     },
   });
-} else if (!isDevelopment) {
-  log.warn("PostHog key not set, analytics disabled");
 }

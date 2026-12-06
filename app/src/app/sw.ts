@@ -12,6 +12,7 @@ import {
   NetworkFirst,
   Serwist,
 } from "serwist";
+import { LAUNCH_PAGE } from "../lib/pwa/launch";
 import {
   isClearShareQueueMessage,
   isReplayShareQueueMessage,
@@ -239,6 +240,27 @@ const serwist = new Serwist({
       },
     ],
   },
+});
+
+// The launch skeleton straight from the precache. Serwist's precache route
+// would serve the navigation preload instead, which waits on the server and
+// defeats the point. Registered first so it answers before Serwist does
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (
+    request.mode !== "navigate" ||
+    new URL(request.url).pathname !== LAUNCH_PAGE
+  ) {
+    return;
+  }
+  event.stopImmediatePropagation();
+  // Settles the unused preload, which the browser warns about otherwise
+  event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}));
+  event.respondWith(
+    serwist
+      .matchPrecache(LAUNCH_PAGE)
+      .then((cached) => cached ?? fetch(request)),
+  );
 });
 
 serwist.addEventListeners();
