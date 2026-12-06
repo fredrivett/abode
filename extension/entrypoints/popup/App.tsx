@@ -112,10 +112,11 @@ type UpdateState =
 function BuildFooter() {
   const [update, setUpdate] = useState<UpdateState>({ status: "idle" });
   // Only CI builds carry a run number to compare against the latest main build;
-  // a local build (number 0) just shows its SHA, no check. A Chrome Web Store
-  // install (its manifest gains update_url) updates itself, so it skips it too
-  const isCiBuild =
-    CONFIG.buildNumber > 0 && !browser.runtime.getManifest().update_url;
+  // a local build (number 0) just shows its SHA, no check.
+  const isCiBuild = CONFIG.buildNumber > 0;
+  // A Chrome Web Store install (its manifest gains update_url) updates itself
+  const canCheckForUpdates =
+    isCiBuild && !browser.runtime.getManifest().update_url;
 
   async function check() {
     setUpdate({ status: "checking" });
@@ -141,7 +142,7 @@ function BuildFooter() {
           {isCiBuild ? `Build ${CONFIG.buildNumber}` : "Dev build"} ·{" "}
           <code>{CONFIG.buildSha}</code>
         </span>
-        {isCiBuild &&
+        {canCheckForUpdates &&
           (update.status === "checking" ? (
             <span className="inline-flex items-center gap-1">
               <Spinner className="size-3" /> Checking
