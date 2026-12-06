@@ -10,6 +10,7 @@ import { SessionStateReset } from "@/components/session/session-state-reset";
 import { PostHogIdentity } from "@/components/tracking/posthog-identity";
 import { APP_NAME } from "@/lib/app";
 import { branchTitlePrefix } from "@/lib/branch-title";
+import { GRID_DENSITY_INIT_SCRIPT } from "@/lib/grid-density";
 import { STARTUP_IMAGES } from "@/lib/pwa/startup-images";
 import { QueryProvider } from "@/lib/query-client";
 import { X_HANDLE } from "@/lib/social";
@@ -109,9 +110,15 @@ export default function RootLayout({
             renders, and so it's not a `body > script` — PostHog's loader
             (instrumentation-client) inserts its own script before the first
             `body > script`, which would otherwise shift this node's DOM
-            position and break hydration. */}
-        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static, constant-built theme bootstrap script */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+            position and break hydration. The grid zoom script does the same
+            for the localStorage-only zoom level, which sizes the dashboard's
+            server-rendered loading skeleton. */}
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: static, constant-built bootstrap scripts
+          dangerouslySetInnerHTML={{
+            __html: THEME_INIT_SCRIPT + GRID_DENSITY_INIT_SCRIPT,
+          }}
+        />
       </head>
       <body className="flex min-h-screen flex-col antialiased">
         <QueryProvider>

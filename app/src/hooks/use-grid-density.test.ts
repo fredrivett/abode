@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DENSITY_CONFIG, LG_BREAKPOINT } from "@/stores/grid-density-store";
+import { DENSITY_CONFIG, LG_BREAKPOINT } from "@/lib/grid-density";
 import { useGridDensity } from "./use-grid-density";
 
 function stubViewport({ lg }: { lg: boolean }) {

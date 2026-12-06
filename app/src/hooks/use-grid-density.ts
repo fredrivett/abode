@@ -7,9 +7,11 @@ import {
   DENSITY_LEVELS,
   type DensityBreakpoint,
   type DensityLevel,
+  LG_BREAKPOINT,
+} from "@/lib/grid-density";
+import {
   getDensityByIndex,
   getDensityIndex,
-  LG_BREAKPOINT,
   useGridDensityStore,
 } from "@/stores/grid-density-store";
 import { useGridPinch } from "./use-grid-pinch";

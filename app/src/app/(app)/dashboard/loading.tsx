@@ -12,16 +12,22 @@ const FRAMES = [
 
 /**
  * Streams in under the header while the first page of items loads, so a slow
- * network shows the grid's shape instead of a frozen screen.
+ * network shows the grid's shape instead of a frozen screen. Columns follow the
+ * user's zoom via the CSS variables `GRID_DENSITY_INIT_SCRIPT` sets on <html>
+ * (multi-column fits columns the same way `masonryColumns` does), and so does
+ * the radius `gridCardStyle` reads from `--grid-border-radius`
  */
 export default function DashboardLoading() {
   return (
-    <div role="status" className="columns-2 gap-3 sm:columns-[13rem]">
+    <div
+      role="status"
+      className="[--grid-border-radius:var(--grid-radius)] [column-gap:var(--grid-gap)] [column-width:var(--grid-frame-width)] lg:[--grid-border-radius:var(--grid-radius-lg)] lg:[column-gap:var(--grid-gap-lg)] lg:[column-width:var(--grid-frame-width-lg)]"
+    >
       <span className="sr-only">Loading your items</span>
       {FRAMES.map((frame) => (
         <div
           key={frame.key}
-          className="mb-3 break-inside-avoid"
+          className="mb-(--grid-gap) break-inside-avoid lg:mb-(--grid-gap-lg)"
           style={{ aspectRatio: `${frame.width} / ${frame.height}` }}
         >
           <ItemCardSkeleton />
