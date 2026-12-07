@@ -65,6 +65,7 @@ Tune the thresholds to your own economics via `PER_USER_DAILY_USD`, `PER_USER_MO
 ## Features
 
 - **Capture:** Save via URL, file upload, paste, or text input. Supports images, articles, tweets, and videos.
+- **Duplicate links:** Saving a link that's already in your abode (ignoring tracking params, `www.`, anchors and the like) asks whether to open the saved item or save it again; the share sheet, extension and API get the saved item back instead of a copy.
 - **Tweets:** Saved tweets keep what X shows around them: the quoted tweet, poll results, the post being replied to (or the thread it continues), and an X Article's cover, title and opening. Long-form posts — which X only shares the first ~280 characters of — are marked as cut off, with a link to the rest on X.
 - **Document scanning:** Scan multi-page documents with your phone's camera, in the browser (no app): live edge detection, auto-capture once the page is held steady, perspective correction, and a B&W "scanned" look (or greyscale/colour). Every page is OCR'd (with OpenAI or Google Cloud Vision configured) so documents are searchable by their text, and each document is titled from it (issuer, type, date) with OpenAI.
 - **PDF upload:** Upload, drop or paste a PDF (up to 15MB), or save a link to one, and it becomes a searchable document: pages are rendered for the document viewer (with [MuPDF](https://mupdf.com)), the original is kept for download, and each page's embedded text is used directly, so only scanned pages are OCR'd (up to 30 per document). Titled from its text like a scan.
@@ -93,6 +94,7 @@ More contributor detail — environment plumbing, port allocation, running Supab
 **✅ Done (v0):**
 
 - Capture via website (URL, file, paste, compose) — images, articles, tweets, videos, products, books, notes
+- Duplicate link detection: re-saving a link offers the saved item instead of a copy
 - Markdown notes with a WYSIWYG editor (headings, lists, checklists, quotes, code); the title is the note's first line, and the composer expands into a full-screen editor that turns into the saved note on save
 - Tweet context: quotes, polls, reply/thread context, X Article previews, long-form posts flagged as truncated
 - Document scanning (in-browser camera, edge detection + auto-capture, B&W/greyscale/colour, multi-page, per-page OCR)

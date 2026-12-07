@@ -28,4 +28,5 @@ Now in Safari (or any app with a link), tap **Share**, then **Save to abode**. T
 
 - **Not in the share sheet?** On Android, check <Abode /> is installed from Chrome. On iOS, scroll to the bottom of the share sheet and tap **Edit Actions** to add the shortcut.
 - **Asked to sign in?** Sign in to <Abode /> in the same browser the share opens (Chrome on Android, Safari on iOS) and share again.
+- **Told it's already in your abode?** You saved that link before, so nothing new is saved. Tap **View** to open the saved item.
 - **Nothing saved?** Only links can be shared in. To save a photo or screenshot, upload it from the **+** button instead.

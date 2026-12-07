@@ -4,6 +4,7 @@ import { ImageIcon } from "lucide-react";
 import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DuplicateLinkDialog } from "@/components/duplicate-link-dialog";
 import { IsLoading } from "@/components/ui/is-loading";
 import { useUpload } from "@/hooks/use-upload";
 import { isEditableTarget } from "@/lib/keyboard";
@@ -48,6 +49,7 @@ export function DashboardDropzone({ children }: { children: React.ReactNode }) {
     isUrlLoading,
     isFileLoading,
     isLoading,
+    duplicateLink,
   } = useUpload();
 
   // Listen for paste events globally
@@ -157,6 +159,8 @@ export function DashboardDropzone({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
+
+      <DuplicateLinkDialog {...duplicateLink} />
 
       {isDragging && (
         <div className="fade-in-0 fixed inset-0 z-50 flex animate-in items-center justify-center bg-background/80 p-6 backdrop-blur-sm duration-150">
