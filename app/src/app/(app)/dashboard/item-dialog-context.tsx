@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import { debugTrace } from "@/lib/debug/trace";
 import {
   isNewNoteParam,
   isPushedItemEntry,
+  pushedItemEntryState,
   pushOpenItem,
   readItemParam,
   withOpenItem,
@@ -121,10 +123,23 @@ export function ItemDialogProvider({ children }: { children: ReactNode }) {
     debugTrace("dialog", "replaceOpenItem", { itemId });
     const query = withOpenItem(window.location.search, itemId);
     // Keep the entry's state, so a pushed entry still closes with Back
-    window.history.replaceState(window.history.state, "", `?${query}`);
+    window.history.replaceState(pushedItemEntryState(), "", `?${query}`);
+  }, []);
+
+  // Set while a close's history.back() is in flight: the entry (and its mark)
+  // only changes once the traversal lands, so a second close (double click,
+  // Esc then click) would otherwise go Back again, past the dashboard
+  const backPendingRef = useRef(false);
+  useEffect(() => {
+    const onPopState = () => {
+      backPendingRef.current = false;
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const closeItem = useCallback(() => {
+    if (backPendingRef.current) return;
     // Decided by the entry, not by who pushed it: the save toast's View pushes
     // one too, and Back/Forward can land on one
     const pushed = isPushedItemEntry();
@@ -133,6 +148,7 @@ export function ItemDialogProvider({ children }: { children: ReactNode }) {
       via: pushed ? "history.back" : "strip-param",
     });
     if (pushed) {
+      backPendingRef.current = true;
       window.history.back();
       return;
     }

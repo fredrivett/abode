@@ -122,6 +122,35 @@ describe("ItemDialogProvider", () => {
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("goes Back once when closed twice before the traversal lands", () => {
+    renderProvider();
+
+    act(() => ctx?.openItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
+    act(() => ctx?.closeItem());
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't hand Next.js its own history state back when replacing", () => {
+    renderProvider();
+    act(() => ctx?.openItem("new"));
+    // Next.js keeps its router keys on every entry; passing them back to
+    // replaceState makes it skip syncing useSearchParams to the new URL
+    window.history.replaceState(
+      { ...window.history.state, __NA: true },
+      "",
+      window.location.href,
+    );
+    replaceSpy.mockClear();
+
+    act(() => ctx?.replaceOpenItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
+
+    expect(replaceSpy.mock.calls[0][0]).not.toHaveProperty("__NA");
+    act(() => ctx?.closeItem());
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("closes a deep-linked dialog by stripping the param in place", () => {
     // Item present in the URL on load — never opened via pushState this session
     nav.params = new URLSearchParams(
