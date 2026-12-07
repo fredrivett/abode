@@ -4,6 +4,7 @@ import db from "@/lib/db";
 import { enqueueUserProcessing } from "@/lib/items/enqueue-user-processing";
 import { markItemEnqueueFailed } from "@/lib/items/mark-enqueue-failed";
 import { provisionalUrlAspect } from "@/lib/items/provisional-aspect";
+import { urlDedupeKey } from "@/lib/items/url-dedupe-key";
 import { createLogger } from "@/lib/logger.server";
 import { markMilestoneComplete } from "@/lib/milestones";
 import { captureServerException, getPostHogClient } from "@/lib/posthog-server";
@@ -47,6 +48,18 @@ function usableCapturedHtml(html: string | undefined): string | undefined {
 /** Thrown when the provided URL is missing or not an http(s) URL. */
 export class InvalidUrlError extends Error {}
 
+const savedUrlItemSelect = {
+  id: true,
+  userId: true,
+  kind: true,
+  title: true,
+  processingStatus: true,
+  sourceType: true,
+  sourceUrl: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 /**
  * Persists a URL item for a user and enqueues background classification.
  *
@@ -57,6 +70,10 @@ export class InvalidUrlError extends Error {}
  * classify it, so it's saved `completed` as a bare webpage (its link, titled
  * with its host + path) instead.
  *
+ * A link the user already saved (same `urlDedupeKey`) isn't saved again: the
+ * most recent existing item comes back with `duplicate: true`, so each caller
+ * can say so. `allowDuplicate` saves it anyway.
+ *
  * @throws {InvalidUrlError} when `url` is not a valid http(s) URL.
  */
 export async function createItemFromUrl({
@@ -65,6 +82,7 @@ export async function createItemFromUrl({
   source,
   personalAccessTokenId = null,
   html,
+  allowDuplicate = false,
 }: {
   userId: string;
   url: string;
@@ -77,6 +95,8 @@ export async function createItemFromUrl({
    * fetch (see classify-url). Optional — bare-URL saves omit it.
    */
   html?: string;
+  /** Save a new item even when this link is already saved */
+  allowDuplicate?: boolean;
 }) {
   const captured = usableCapturedHtml(html);
 
@@ -93,6 +113,27 @@ export async function createItemFromUrl({
   // Seed a provisional aspect for URL-decidable kinds (video/twitter) so the
   // grid renders the processing card at its final shape and doesn't jump when
   // analysis completes. Unknowable kinds keep the grid's 4:3 default.
+  const sourceUrlKey = urlDedupeKey(parsedUrl.href);
+  if (!allowDuplicate && sourceUrlKey) {
+    const existing = await db.item.findFirst({
+      where: { userId, sourceType: "url", sourceUrlKey },
+      orderBy: { createdAt: "desc" },
+      select: savedUrlItemSelect,
+    });
+    if (existing) {
+      getPostHogClient()?.capture({
+        distinctId: userId,
+        event: "duplicate_url_detected",
+        properties: {
+          item_id: existing.id,
+          url_domain: parsedUrl.hostname,
+          source,
+        },
+      });
+      return { ...existing, duplicate: true };
+    }
+  }
+
   const aspectHint = provisionalUrlAspect(parsedUrl.href);
   const classify = isTriggerConfigured();
 
@@ -102,22 +143,14 @@ export async function createItemFromUrl({
       ...(classify ? {} : { title: getHostAndPath(parsedUrl.href) }),
       sourceType: "url",
       sourceUrl: parsedUrl.href,
+      sourceUrlKey,
       captureSource: source,
       personalAccessTokenId,
       userId,
       processingStatus: classify ? "processing" : "completed",
       ...(classify && aspectHint ? { meta: { aspectHint } } : {}),
     },
-    select: {
-      id: true,
-      userId: true,
-      kind: true,
-      processingStatus: true,
-      sourceType: true,
-      sourceUrl: true,
-      createdAt: true,
-      updatedAt: true,
-    },
+    select: savedUrlItemSelect,
   });
 
   if (classify) {
@@ -163,10 +196,11 @@ export async function createItemFromUrl({
       source,
       token_id: personalAccessTokenId,
       captured_html: captured !== undefined,
+      allow_duplicate: allowDuplicate,
     },
   });
 
   void markMilestoneComplete(userId, "save_first_url");
 
-  return item;
+  return { ...item, duplicate: false };
 }

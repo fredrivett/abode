@@ -114,6 +114,43 @@ describe("createItemFromUrl integration", () => {
     );
   });
 
+  test("returns the user's existing item for a re-save of the same link", async () => {
+    const user = await createUser();
+    const other = await createUser();
+    vi.mocked(tasks.trigger).mockResolvedValue(undefined as never);
+
+    const first = await createItemFromUrl({
+      userId: user.id,
+      url: "https://www.example.com/post/?utm_source=newsletter",
+      source: "web",
+    });
+    const again = await createItemFromUrl({
+      userId: user.id,
+      url: "http://example.com/post#comments",
+      source: "share_target",
+    });
+    // Another user's save of the same link is theirs alone
+    const theirs = await createItemFromUrl({
+      userId: other.id,
+      url: "https://example.com/post",
+      source: "web",
+    });
+    const forced = await createItemFromUrl({
+      userId: user.id,
+      url: "https://example.com/post",
+      source: "web",
+      allowDuplicate: true,
+    });
+
+    expect(first.duplicate).toBe(false);
+    expect(again).toMatchObject({ id: first.id, duplicate: true });
+    expect(theirs.duplicate).toBe(false);
+    expect(forced.duplicate).toBe(false);
+    expect(forced.id).not.toBe(first.id);
+    // Only the three real saves were classified
+    expect(vi.mocked(tasks.trigger)).toHaveBeenCalledTimes(3);
+  });
+
   test("saves a completed bare webpage, without enqueueing or reporting, when Trigger.dev isn't configured", async () => {
     const user = await createUser();
     vi.mocked(isTriggerConfigured).mockReturnValue(false);

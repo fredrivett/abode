@@ -31,7 +31,7 @@ async function handlePOST(
     }
 
     const body = await request.json();
-    const { url, source, html } = body;
+    const { url, source, html, allowDuplicate } = body;
 
     if (!url || typeof url !== "string") {
       return NextResponse.json({ message: "URL is required" }, { status: 400 });
@@ -51,8 +51,10 @@ async function handlePOST(
         // whether it's a usable capture (document-shaped, within the size cap)
         // and otherwise falls back to a server-side fetch.
         html: typeof html === "string" ? html : undefined,
+        allowDuplicate: allowDuplicate === true,
       });
-      return NextResponse.json(item, { status: 201 });
+      // An already-saved link returns that item (`duplicate: true`), not a new one
+      return NextResponse.json(item, { status: item.duplicate ? 200 : 201 });
     } catch (error) {
       if (error instanceof InvalidUrlError) {
         return NextResponse.json(

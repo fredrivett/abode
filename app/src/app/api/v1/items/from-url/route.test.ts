@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   mockAuth,
   mockItemCreate,
+  mockItemFindFirst,
   mockItemUpdate,
   mockTrigger,
   mockCapture,
@@ -14,6 +15,7 @@ const {
 } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockItemCreate: vi.fn(),
+  mockItemFindFirst: vi.fn(),
   mockItemUpdate: vi.fn(),
   mockTrigger: vi.fn(),
   mockCapture: vi.fn(),
@@ -31,7 +33,13 @@ vi.mock("@/lib/usage-limits", () => ({ guardDailyLimit: mockGuard }));
 vi.mock("@/lib/url", () => ({ getAppBaseUrl: () => "https://www.abode.fyi" }));
 
 vi.mock("@/lib/db", () => ({
-  default: { item: { create: mockItemCreate, update: mockItemUpdate } },
+  default: {
+    item: {
+      create: mockItemCreate,
+      findFirst: mockItemFindFirst,
+      update: mockItemUpdate,
+    },
+  },
 }));
 
 vi.mock("@trigger.dev/sdk", () => ({
@@ -107,6 +115,7 @@ beforeEach(() => {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+  mockItemFindFirst.mockResolvedValue(null);
   mockItemUpdate.mockResolvedValue({});
   mockTrigger.mockResolvedValue({ id: "run_1" });
 });
@@ -153,6 +162,44 @@ describe("POST /api/v1/items/from-url", () => {
     expect(mockItemCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ captureSource: "web" }),
+      }),
+    );
+  });
+
+  it("returns the already-saved item with 200 and creates nothing", async () => {
+    mockItemFindFirst.mockResolvedValue({ id: "existing_1", title: "Old" });
+    const res = await POST(
+      request({ url: "https://www.example.com/x/?utm_source=newsletter" }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      id: "existing_1",
+      duplicate: true,
+    });
+    expect(mockItemFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user_1",
+          sourceType: "url",
+          sourceUrlKey: "example.com/x",
+        },
+      }),
+    );
+    expect(mockItemCreate).not.toHaveBeenCalled();
+    expect(mockTrigger).not.toHaveBeenCalled();
+  });
+
+  it("saves an already-saved link again when allowDuplicate is set", async () => {
+    mockItemFindFirst.mockResolvedValue({ id: "existing_1" });
+    const res = await POST(
+      request({ url: "https://example.com/x", allowDuplicate: true }),
+    );
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ id: ITEM_ID, duplicate: false });
+    expect(mockItemFindFirst).not.toHaveBeenCalled();
+    expect(mockItemCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ sourceUrlKey: "example.com/x" }),
       }),
     );
   });
