@@ -335,7 +335,7 @@ function MfaView({
 }
 
 type Tab = { id?: number; url?: string; title?: string; favIconUrl?: string };
-type SaveState = "idle" | "saving" | "saved" | "error";
+type SaveState = "idle" | "saving" | "saved" | "already_saved" | "error";
 
 function SaveView({
   onRejected,
@@ -360,8 +360,8 @@ function SaveView({
       // Capture the rendered DOM of the page being saved so the server
       // classifies against what's on screen; fall back to a bare URL save.
       const html = tab.id != null ? await captureRenderedHtml(tab.id) : null;
-      await saveUrl(tab.url, html ?? undefined);
-      setState("saved");
+      const saved = await saveUrl(tab.url, html ?? undefined);
+      setState(saved.duplicate ? "already_saved" : "saved");
     } catch (err) {
       if (err instanceof NotSignedInError) {
         // Still signed in after a re-check: the refusal wasn't about the session
@@ -394,9 +394,9 @@ function SaveView({
         </div>
       </div>
 
-      {state === "saved" ? (
+      {state === "saved" || state === "already_saved" ? (
         <Button variant="secondary" disabled>
-          <CheckIcon /> Saved
+          <CheckIcon /> {state === "saved" ? "Saved" : "Already saved"}
         </Button>
       ) : (
         <Button onClick={handleSave} disabled={!saveable || state === "saving"}>
