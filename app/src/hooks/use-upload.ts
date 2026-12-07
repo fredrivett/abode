@@ -5,10 +5,17 @@ import { usePathname, useRouter } from "next/navigation";
 import posthog from "posthog-js";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import type {
+  DuplicateLinkChoice,
+  DuplicateLinkItem,
+} from "@/components/duplicate-link-dialog";
 import { api, isDailyLimitError } from "@/lib/api-client";
 import { useRevealCreatedItem } from "@/lib/api-hooks";
 import { getImagePreview } from "@/lib/image-preview";
-import { viewSavedItemAction } from "@/lib/items/view-saved-item";
+import {
+  openSavedItem,
+  viewSavedItemAction,
+} from "@/lib/items/view-saved-item";
 import { createLogger } from "@/lib/logger.client";
 import { createClient } from "@/lib/supabase/client";
 import { PDF_MIME_TYPE, validateUploadFile } from "@/lib/uploads";
@@ -20,6 +27,9 @@ const log = createLogger("hooks/use-upload");
 
 /** What the create routes return that the toasts need */
 type CreatedItem = { id: string; processingStatus: ProcessingStatus };
+
+/** A link save returns the already-saved item instead when there is one */
+type SavedUrlItem = CreatedItem & DuplicateLinkItem & { duplicate: boolean };
 
 interface UseUploadOptions {
   onSuccess?: () => void;
@@ -43,6 +53,11 @@ interface UseUploadReturn {
   isUrlLoading: boolean;
   isFileLoading: boolean;
   isLoading: boolean;
+  /** Props for the `DuplicateLinkDialog` the caller renders */
+  duplicateLink: {
+    item: DuplicateLinkItem | null;
+    onChoice: (choice: DuplicateLinkChoice) => void;
+  };
 }
 
 /**
@@ -56,6 +71,10 @@ interface UseUploadReturn {
  *
  * Both paths show toast notifications, track milestones, invalidate the items cache,
  * and redirect to the dashboard when the user isn't already there.
+ *
+ * A link the user already saved isn't saved again until they say so: the
+ * caller renders `DuplicateLinkDialog` with `duplicateLink`, which offers the
+ * saved item or a second save.
  */
 export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
   const { onSuccess, onError } = options;
@@ -65,6 +84,18 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
   const revealCreatedItem = useRevealCreatedItem();
   const [isUrlLoading, setIsUrlLoading] = useState(false);
   const [isFileLoading, setIsFileLoading] = useState(false);
+  const [duplicate, setDuplicate] = useState<{
+    item: DuplicateLinkItem;
+    resolve: (choice: DuplicateLinkChoice) => void;
+  } | null>(null);
+
+  const askAboutDuplicate = useCallback(
+    (item: DuplicateLinkItem) =>
+      new Promise<DuplicateLinkChoice>((resolve) =>
+        setDuplicate({ item, resolve }),
+      ),
+    [],
+  );
 
   const isOnDashboard = pathname === "/" || pathname.startsWith("/dashboard");
 
@@ -83,9 +114,26 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
 
       setIsUrlLoading(true);
       try {
-        const created = await api.post<CreatedItem>("/api/v1/items/from-url", {
+        let created = await api.post<SavedUrlItem>("/api/v1/items/from-url", {
           url,
         });
+        if (created.duplicate) {
+          setIsUrlLoading(false);
+          const choice = await askAboutDuplicate(created);
+          posthog.capture("duplicate_url_choice", { choice });
+          if (choice === "cancel") return false;
+          if (choice === "view") {
+            openSavedItem(created.id);
+            // Done with the link, so close whatever asked for it
+            onSuccess?.();
+            return false;
+          }
+          setIsUrlLoading(true);
+          created = await api.post<SavedUrlItem>("/api/v1/items/from-url", {
+            url,
+            allowDuplicate: true,
+          });
+        }
         // A completed save means the instance has no background processing
         toast.success(
           created.processingStatus === "completed"
@@ -113,7 +161,14 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
         setIsUrlLoading(false);
       }
     },
-    [router, revealCreatedItem, onSuccess, onError, isOnDashboard],
+    [
+      router,
+      revealCreatedItem,
+      onSuccess,
+      onError,
+      isOnDashboard,
+      askAboutDuplicate,
+    ],
   );
 
   const handleFileUpload = useCallback(
@@ -257,5 +312,12 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
     isUrlLoading,
     isFileLoading,
     isLoading: isUrlLoading || isFileLoading,
+    duplicateLink: {
+      item: duplicate?.item ?? null,
+      onChoice: (choice) => {
+        duplicate?.resolve(choice);
+        setDuplicate(null);
+      },
+    },
   };
 }

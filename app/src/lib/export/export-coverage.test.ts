@@ -59,6 +59,7 @@ const EXCLUDED_FIELDS: Record<string, string> = {
   "Item.processingError": "capture pipeline state",
   "Item.captureLevel": "capture pipeline state",
   "Item.lastReassignedAt": "rate-limit bookkeeping",
+  "Item.sourceUrlKey": "duplicate-link lookup digest, derived from sourceUrl",
   "Item.personalAccessTokenId":
     "which credential saved it; captureSource already says it came via the API",
   "Item.personalAccessToken": "credential",

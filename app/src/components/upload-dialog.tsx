@@ -23,6 +23,7 @@ import {
 } from "@/lib/uploads";
 import { cn } from "@/lib/utils";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
+import { DuplicateLinkDialog } from "./duplicate-link-dialog";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -82,6 +83,7 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps) {
     isUrlLoading,
     isFileLoading,
     isLoading,
+    duplicateLink,
   } = useUpload({
     onSuccess: handleClose,
   });
@@ -277,6 +279,7 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps) {
           onSave={saveScannedDocument}
         />
       ) : null}
+      <DuplicateLinkDialog {...duplicateLink} />
     </>
   );
 }

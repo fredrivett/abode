@@ -35,6 +35,8 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 interface SavedItem {
   id: string;
+  /** The link was already saved: this is that item, and nothing new was saved */
+  duplicate?: boolean;
 }
 
 /**

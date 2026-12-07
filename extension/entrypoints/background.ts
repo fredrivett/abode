@@ -44,22 +44,25 @@ export default defineBackground(() => {
           // server classifies against what's on screen, not a bare fetch.
           const pageHtml =
             tab?.id != null ? await captureRenderedHtml(tab.id) : null;
-          await saveUrl(info.pageUrl ?? tab?.url ?? "", pageHtml ?? undefined);
+          await onSaved(
+            await saveUrl(info.pageUrl ?? tab?.url ?? "", pageHtml ?? undefined),
+          );
           break;
         }
         case MENU.link:
-          await saveUrl(info.linkUrl ?? "");
+          await onSaved(await saveUrl(info.linkUrl ?? ""));
           break;
         case MENU.image:
-          await saveUrl(info.srcUrl ?? "");
+          await onSaved(await saveUrl(info.srcUrl ?? ""));
           break;
         case MENU.selection:
-          await saveNote(info.selectionText ?? "", tab?.title ?? undefined);
+          await onSaved(
+            await saveNote(info.selectionText ?? "", tab?.title ?? undefined),
+          );
           break;
         default:
           return;
       }
-      await onSaved();
     } catch (error) {
       await onError(error);
     }
@@ -76,16 +79,19 @@ export default defineBackground(() => {
       if (!tab?.url) return;
       const pageHtml =
         tab.id != null ? await captureRenderedHtml(tab.id) : null;
-      await saveUrl(tab.url, pageHtml ?? undefined);
-      await onSaved();
+      await onSaved(await saveUrl(tab.url, pageHtml ?? undefined));
     } catch (error) {
       await onError(error);
     }
   });
 });
 
-async function onSaved(): Promise<void> {
+async function onSaved({ duplicate }: { duplicate?: boolean }): Promise<void> {
   await flashBadge("✓", "#16a34a");
+  if (duplicate) {
+    notify("Already in abode", "You saved this link before.");
+    return;
+  }
   notify("Saved to abode", "We'll sort it for you.");
 }
 

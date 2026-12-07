@@ -2,6 +2,18 @@ import posthog from "posthog-js";
 import { ROUTES } from "@/lib/routes";
 import { withOpenItem } from "./item-dialog-url";
 
+/** Opens a saved item's dialog, on the dashboard */
+export function openSavedItem(itemId: string) {
+  const { pathname, search } = window.location;
+  if (pathname.startsWith(ROUTES.DASHBOARD)) {
+    // The dashboard's dialog provider follows the URL, and keeps the search
+    window.history.pushState(null, "", `?${withOpenItem(search, itemId)}`);
+    return;
+  }
+  // Saves made elsewhere navigate to the dashboard, so this is a rare race
+  window.location.assign(`${ROUTES.DASHBOARD}?${withOpenItem("", itemId)}`);
+}
+
 /**
  * The "View" action for a save's success toast: opens the new item's dialog.
  * The item may be off screen or missing from the grid (search results rank it
@@ -12,14 +24,7 @@ export function viewSavedItemAction(itemId: string) {
     label: "View",
     onClick: () => {
       posthog.capture("saved_item_viewed_from_toast");
-      const { pathname, search } = window.location;
-      if (pathname.startsWith(ROUTES.DASHBOARD)) {
-        // The dashboard's dialog provider follows the URL, and keeps the search
-        window.history.pushState(null, "", `?${withOpenItem(search, itemId)}`);
-        return;
-      }
-      // Saves made elsewhere navigate to the dashboard, so this is a rare race
-      window.location.assign(`${ROUTES.DASHBOARD}?${withOpenItem("", itemId)}`);
+      openSavedItem(itemId);
     },
   };
 }

@@ -214,8 +214,11 @@ model Item {
   processingError ProcessingErrorReason? @map("processing_error")
 
   // Source tracking
-  sourceType SourceType? @map("source_type")
-  sourceUrl  String?     @map("source_url")
+  sourceType   SourceType? @map("source_type")
+  sourceUrl    String?     @map("source_url")
+  // sourceUrl normalised by urlDedupeKey, so a re-save of the same link is
+  // spotted. Set on URL saves; null for other items.
+  sourceUrlKey String?     @map("source_url_key")
 
   // Which entry point saved this item (web paste, share sheet, extension).
   // Stamped on every creation path; null only for items predating this column.
@@ -314,6 +317,8 @@ model Item {
   // history. status first (equality/IN), processingStartedAt second (range).
   @@index([processingStatus, processingStartedAt])
   @@index([personalAccessTokenId])
+  // Duplicate-link lookup on every URL save
+  @@index([userId, sourceUrlKey])
   @@map("items")
 }
 
