@@ -80,6 +80,8 @@ export function DashboardDropzone({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // Not while a dialog is open, e.g. the duplicate-link prompt
+      if (isDialogOpen()) return;
       const text = event.clipboardData?.getData("text/plain")?.trim();
       if (!text || !isValidUrl(text)) {
         return;

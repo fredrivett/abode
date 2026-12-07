@@ -3,7 +3,6 @@
 import { formatDistanceToNow } from "date-fns";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -11,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { getHostAndPath, getHostname } from "@/lib/url-utils";
 
 /** The already-saved item a link save matched */
@@ -25,7 +25,8 @@ export type DuplicateLinkChoice = "view" | "add" | "cancel";
 
 /**
  * Asks what to do with a link the user already saved: open the saved item, or
- * save it again. Open while `item` is set.
+ * save it again. Open while `item` is set; `onChoice` fires once per decision,
+ * and the caller closes it by clearing `item`.
  */
 export function DuplicateLinkDialog({
   item,
@@ -39,6 +40,8 @@ export function DuplicateLinkDialog({
   return (
     <AlertDialog
       open={item !== null}
+      // Only Cancel, Escape and the overlay close it themselves; the two
+      // choices are plain buttons so they don't also report a close
       onOpenChange={(open) => {
         if (!open) onChoice("cancel");
       }}
@@ -69,12 +72,10 @@ export function DuplicateLinkDialog({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="outline" onClick={() => onChoice("add")}>
+          <Button variant="outline" onClick={() => onChoice("add")}>
             Save again
-          </AlertDialogAction>
-          <AlertDialogAction onClick={() => onChoice("view")}>
-            View saved item
-          </AlertDialogAction>
+          </Button>
+          <Button onClick={() => onChoice("view")}>View saved item</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

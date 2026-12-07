@@ -39,6 +39,8 @@ export function SaveRedirect({ url }: { url: string }) {
           duplicate: boolean;
         }>("/api/v1/items/from-url", { url, source: "share_target" });
         if (created.duplicate) {
+          // They still saved from their phone; the link was just already there
+          useMilestoneStore.getState().markComplete("save_from_phone");
           // No screen to ask on, so say so instead of saving it twice
           toast.info("Already in your abode", {
             action: viewSavedItemAction(created.id),
