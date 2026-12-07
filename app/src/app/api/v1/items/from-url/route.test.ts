@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock dependencies before importing the route handler. vi.hoisted ensures
@@ -71,6 +72,8 @@ vi.mock("@/lib/logger.server", () => ({
 import { OPTIONS, POST } from "./route";
 
 const ITEM_ID = "item_1";
+// The dedupe key for https://example.com/x and its variants
+const EXAMPLE_KEY = createHash("sha256").update("example.com/x").digest("hex");
 
 function request(
   body: Record<string, unknown>,
@@ -181,7 +184,7 @@ describe("POST /api/v1/items/from-url", () => {
         where: {
           userId: "user_1",
           sourceType: "url",
-          sourceUrlKey: "example.com/x",
+          sourceUrlKey: EXAMPLE_KEY,
         },
       }),
     );
@@ -199,7 +202,7 @@ describe("POST /api/v1/items/from-url", () => {
     expect(mockItemFindFirst).not.toHaveBeenCalled();
     expect(mockItemCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ sourceUrlKey: "example.com/x" }),
+        data: expect.objectContaining({ sourceUrlKey: EXAMPLE_KEY }),
       }),
     );
   });

@@ -8,11 +8,20 @@ const different = (a: string, b: string) =>
 
 describe("urlDedupeKey", () => {
   it("ignores scheme, www, host case and a trailing slash", () => {
-    expect(urlDedupeKey("https://www.Example.com/blog/post/")).toBe(
-      "example.com/blog/post",
-    );
-    same("http://example.com/blog/post", "https://www.example.com/blog/post/");
+    same("http://example.com/blog/post", "https://www.Example.com/blog/post/");
     same("https://example.com/", "https://example.com");
+    // Only one slash: a doubled one is a different path
+    different("https://example.com/blog//", "https://example.com/blog");
+  });
+
+  it("is a fixed-size digest, however long the URL", () => {
+    const long = `https://example.com/p?q=${"x".repeat(10_000)}`;
+    expect(urlDedupeKey(long)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("handles hosts named like Object prototype keys", () => {
+    expect(urlDedupeKey("https://constructor/a?s=1")).toMatch(/^[0-9a-f]{64}$/);
+    different("https://constructor/a?s=1", "https://constructor/a");
   });
 
   it("drops tracking params but keeps the ones that pick the page", () => {
