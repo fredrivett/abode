@@ -14,6 +14,8 @@ import {
 import { debugTrace } from "@/lib/debug/trace";
 import {
   isNewNoteParam,
+  isPushedItemEntry,
+  pushOpenItem,
   readItemParam,
   withOpenItem,
   withoutOpenItem,
@@ -101,12 +103,7 @@ export function ItemDialogProvider({ children }: { children: ReactNode }) {
     ? (seedsRef.current.get(openItemId) ?? null)
     : null;
 
-  // Whether the current dialog was opened via pushState this session (vs.
-  // present in the URL on load). Decides back() vs. in-place strip on close.
-  const openedViaPushRef = useRef(false);
-
   const openItem = useCallback((itemId: string, seed?: OpenItemSeed) => {
-    openedViaPushRef.current = true;
     if (seed !== undefined) {
       const seeds = seedsRef.current;
       // Re-insert so the id moves to newest, then evict oldest past the cap.
@@ -117,23 +114,25 @@ export function ItemDialogProvider({ children }: { children: ReactNode }) {
       }
     }
     debugTrace("dialog", "openItem", { itemId, seeded: seed !== undefined });
-    const query = withOpenItem(window.location.search, itemId);
-    window.history.pushState(null, "", `?${query}`);
+    pushOpenItem(itemId);
   }, []);
 
   const replaceOpenItem = useCallback((itemId: string) => {
     debugTrace("dialog", "replaceOpenItem", { itemId });
     const query = withOpenItem(window.location.search, itemId);
-    window.history.replaceState(null, "", `?${query}`);
+    // Keep the entry's state, so a pushed entry still closes with Back
+    window.history.replaceState(window.history.state, "", `?${query}`);
   }, []);
 
   const closeItem = useCallback(() => {
+    // Decided by the entry, not by who pushed it: the save toast's View pushes
+    // one too, and Back/Forward can land on one
+    const pushed = isPushedItemEntry();
     debugTrace("dialog", "closeItem", {
       itemId: readItemParam(window.location.search),
-      via: openedViaPushRef.current ? "history.back" : "strip-param",
+      via: pushed ? "history.back" : "strip-param",
     });
-    if (openedViaPushRef.current) {
-      openedViaPushRef.current = false;
+    if (pushed) {
       window.history.back();
       return;
     }

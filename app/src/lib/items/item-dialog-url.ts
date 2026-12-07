@@ -46,6 +46,35 @@ export function isNewNoteParam(search: string | ReadableParams): boolean {
   return all.length === 1 && all[0] === NEW_NOTE_ITEM;
 }
 
+// Marks a history entry pushed to open the dialog, so closing knows there's an
+// entry to pop. Kept on the entry itself (Next.js preserves extra keys), so it
+// holds wherever the push came from and survives Back/Forward and reloads.
+const PUSHED_ITEM_ENTRY = "abodeItemDialog";
+
+/** Open an item's dialog as a new history entry, preserving search/filters */
+export function pushOpenItem(itemId: string): void {
+  window.history.pushState(
+    { [PUSHED_ITEM_ENTRY]: true },
+    "",
+    `?${withOpenItem(window.location.search, itemId)}`,
+  );
+}
+
+/**
+ * Whether the current history entry was pushed to open the dialog, so Back
+ * (rather than stripping the param) closes it. False for a deep link or a
+ * fresh load of a shared URL, where popping would leave the app.
+ */
+export function isPushedItemEntry(): boolean {
+  const state: unknown = window.history.state;
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    PUSHED_ITEM_ENTRY in state &&
+    state[PUSHED_ITEM_ENTRY] === true
+  );
+}
+
 /**
  * Merge an open item into the current query string, preserving search/filters.
  * Returns the query string without a leading "?".

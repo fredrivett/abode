@@ -1,6 +1,7 @@
 import { act, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewSavedItemAction } from "@/lib/items/view-saved-item";
 import {
   ItemDialogProvider,
   useItemDetailDialog,
@@ -12,6 +13,7 @@ const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => nav.params,
 }));
+vi.mock("posthog-js", () => ({ default: { capture: vi.fn() } }));
 
 // Test consumer that exposes the context controls.
 let ctx: ReturnType<typeof useItemDialog>;
@@ -93,6 +95,28 @@ describe("ItemDialogProvider", () => {
 
     act(() => ctx?.openItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
     pushSpy.mockClear();
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes via history.back() when a save toast's View opened it", () => {
+    window.history.replaceState(null, "", "/dashboard");
+    renderProvider();
+
+    act(() =>
+      viewSavedItemAction("2c4a9f0e-1b23-4d56-8e90-abcdef012345").onClick(),
+    );
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still closes via history.back() after the draft becomes its note", () => {
+    renderProvider();
+
+    act(() => ctx?.openItem("new"));
+    act(() => ctx?.replaceOpenItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
     act(() => ctx?.closeItem());
 
     expect(backSpy).toHaveBeenCalledTimes(1);
