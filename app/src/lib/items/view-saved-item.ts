@@ -1,13 +1,13 @@
 import posthog from "posthog-js";
 import { ROUTES } from "@/lib/routes";
-import { withOpenItem } from "./item-dialog-url";
+import { pushOpenItem, withOpenItem } from "./item-dialog-url";
 
 /** Opens a saved item's dialog, on the dashboard */
 export function openSavedItem(itemId: string) {
-  const { pathname, search } = window.location;
-  if (pathname.startsWith(ROUTES.DASHBOARD)) {
-    // The dashboard's dialog provider follows the URL, and keeps the search
-    window.history.pushState(null, "", `?${withOpenItem(search, itemId)}`);
+  if (window.location.pathname.startsWith(ROUTES.DASHBOARD)) {
+    // The dashboard's dialog provider follows the URL; marked as a pushed
+    // entry so closing the dialog goes Back instead of leaving a dead step
+    pushOpenItem(itemId);
     return;
   }
   // Saves made elsewhere navigate to the dashboard, so this is a rare race

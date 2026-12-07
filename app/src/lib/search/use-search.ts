@@ -2,7 +2,10 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ITEM_DIALOG_PARAM } from "@/lib/items/item-dialog-url";
+import {
+  ITEM_DIALOG_PARAM,
+  pushedItemEntryState,
+} from "@/lib/items/item-dialog-url";
 import {
   emptySearchState,
   FILTER_TYPES,
@@ -99,8 +102,14 @@ export function useSearch() {
       // (canonical key: our filter order may differ from the parsed order)
       lastUrlRef.current = searchKey(params);
 
-      // Use history.replaceState to update URL without triggering navigation
-      window.history.replaceState(null, "", url);
+      // Use history.replaceState to update URL without triggering navigation.
+      // Keeps the entry's state (an open item dialog's pushed-entry mark)
+      // unless this write closes the dialog
+      window.history.replaceState(
+        closeItem ? null : pushedItemEntryState(),
+        "",
+        url,
+      );
     },
     [],
   );

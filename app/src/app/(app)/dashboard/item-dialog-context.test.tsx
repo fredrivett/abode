@@ -1,6 +1,7 @@
 import { act, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewSavedItemAction } from "@/lib/items/view-saved-item";
 import {
   ItemDialogProvider,
   useItemDetailDialog,
@@ -12,6 +13,7 @@ const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => nav.params,
 }));
+vi.mock("posthog-js", () => ({ default: { capture: vi.fn() } }));
 
 // Test consumer that exposes the context controls.
 let ctx: ReturnType<typeof useItemDialog>;
@@ -95,6 +97,57 @@ describe("ItemDialogProvider", () => {
     pushSpy.mockClear();
     act(() => ctx?.closeItem());
 
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes via history.back() when a save toast's View opened it", () => {
+    window.history.replaceState(null, "", "/dashboard");
+    renderProvider();
+
+    act(() =>
+      viewSavedItemAction("2c4a9f0e-1b23-4d56-8e90-abcdef012345").onClick(),
+    );
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still closes via history.back() after the draft becomes its note", () => {
+    renderProvider();
+
+    act(() => ctx?.openItem("new"));
+    act(() => ctx?.replaceOpenItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes Back once when closed twice before the traversal lands", () => {
+    renderProvider();
+
+    act(() => ctx?.openItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
+    act(() => ctx?.closeItem());
+    act(() => ctx?.closeItem());
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't hand Next.js its own history state back when replacing", () => {
+    renderProvider();
+    act(() => ctx?.openItem("new"));
+    // Next.js keeps its router keys on every entry; passing them back to
+    // replaceState makes it skip syncing useSearchParams to the new URL
+    window.history.replaceState(
+      { ...window.history.state, __NA: true },
+      "",
+      window.location.href,
+    );
+    replaceSpy.mockClear();
+
+    act(() => ctx?.replaceOpenItem("2c4a9f0e-1b23-4d56-8e90-abcdef012345"));
+
+    expect(replaceSpy.mock.calls[0][0]).not.toHaveProperty("__NA");
+    act(() => ctx?.closeItem());
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 
