@@ -107,8 +107,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --highlight-flash-bg: color-mix(in oklch, var(--color-yellow-400) 25%, transparent);
-  --highlight-flash-bg-active: color-mix(in oklch, var(--color-yellow-400) 50%, transparent);
+  --highlight-ink: color-mix(in oklch, var(--color-yellow-400) 55%, transparent);
 }
 
 .dark {
@@ -151,8 +150,7 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --highlight-flash-bg: color-mix(in oklch, var(--color-yellow-500) 30%, transparent);
-  --highlight-flash-bg-active: color-mix(in oklch, var(--color-yellow-500) 70%, transparent);
+  --highlight-ink: color-mix(in oklch, var(--color-yellow-500) 60%, transparent);
 }
 
 @layer base {
@@ -267,19 +265,51 @@
   cursor: url("/cursors/scan-search-dark.png") 2 30, crosshair;
 }
 
-/* Highlight flash animation - uses CSS custom properties for light/dark mode */
-@keyframes highlight-flash {
-  0%,
-  100% {
-    background-color: var(--highlight-flash-bg);
+/* Marker-ink highlights (useHighlightInk): wet ink is the full colour, dry ink
+   settles lighter, and overlapping strokes stack darker */
+.highlight-ink {
+  position: absolute;
+  overflow: visible;
+  opacity: 0.55;
+}
+
+.highlight-ink path {
+  fill: var(--highlight-ink);
+  /* Marker ink pools a little at the edges of the stroke */
+  stroke: var(--highlight-ink);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.highlight-ink[data-active] {
+  opacity: 0.85;
+}
+
+@keyframes highlight-ink-draw {
+  from {
+    clip-path: inset(-10px 100% -10px -10px);
   }
-  50% {
-    background-color: var(--highlight-flash-bg-active);
+  to {
+    clip-path: inset(-10px -10px -10px -10px);
   }
 }
 
-@utility animate-highlight-flash {
-  animation: highlight-flash 0.5s ease-in-out 3;
+@keyframes highlight-ink-dry {
+  from {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .highlight-ink {
+    transition: opacity 150ms ease-out;
+  }
+
+  .highlight-ink-wet {
+    animation:
+      highlight-ink-draw var(--ink-draw-duration) cubic-bezier(0.35, 0.1, 0.4, 1) var(--ink-draw-delay) backwards,
+      highlight-ink-dry 1.4s ease-out var(--ink-dry-delay) backwards;
+  }
 }
 
 /* Scroll shadow vertical - shows gradient at top/bottom when more content is scrollable */
