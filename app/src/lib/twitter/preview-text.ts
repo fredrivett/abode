@@ -28,5 +28,5 @@ export function tweetArticleCard(
 export function tweetAuthorLabel(
   details: Pick<TwitterDetails, "authorName" | "authorUsername">,
 ): string {
-  return details.authorName ?? `@${details.authorUsername}`;
+  return details.authorName?.trim() || `@${details.authorUsername}`;
 }
