@@ -1,5 +1,9 @@
 import { getBookTileFrame } from "@/lib/book-cover";
-import { tweetPreviewText } from "@/lib/twitter/preview-text";
+import {
+  tweetArticleCard,
+  tweetAuthorLabel,
+  tweetPreviewText,
+} from "@/lib/twitter/preview-text";
 import type { Item } from "@/lib/types/item";
 import {
   articleBylineParts,
@@ -62,6 +66,28 @@ export function getCardFrame(
   switch (item.kind) {
     case "twitter": {
       const details = item.twitterDetails;
+      // Mirrors TwitterCard: an X Article renders as an article card
+      const article = details && tweetArticleCard(details);
+      if (details && article) {
+        const hasCover = !!(article.imageFileKey || article.imageUrl);
+        return estimateArticleAspect(
+          {
+            title: article.title,
+            teaser: hasCover
+              ? null
+              : articleTeaser({
+                  title: article.title,
+                  description: article.description,
+                }),
+            bylineParts: articleBylineParts({
+              author: tweetAuthorLabel(details),
+            }),
+            coverAspect: hasCover ? articleCoverAspect(null) : null,
+            titleInset: !hasCover,
+          },
+          { columnWidthPx: columnWidth, cardRootPx, rootRemPx, measure },
+        );
+      }
       const coverIndex = details?.coverMediaIndex ?? 0;
       const cover = details?.media?.[coverIndex] ?? details?.media?.[0];
       const coverFrame = dimensionsOf(cover);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { ArticleCard } from "@/components/article/article-card";
 import { TwitterIcon } from "@/components/icons/platform-icons";
 import { AutoplayVideo } from "@/components/media/autoplay-video";
 import { BlurPlaceholder } from "@/components/ui/blur-placeholder";
@@ -17,7 +18,11 @@ import { CARD_BADGE_EXTENT_EM, textCardStyle } from "@/lib/grid-styles";
 import { tweetImageAlt } from "@/lib/twitter/image-alt";
 import { twitterImageSrc } from "@/lib/twitter/image-src";
 import { parseTweetText } from "@/lib/twitter/parse-tweet-text";
-import { tweetPreviewText } from "@/lib/twitter/preview-text";
+import {
+  tweetArticleCard,
+  tweetAuthorLabel,
+  tweetPreviewText,
+} from "@/lib/twitter/preview-text";
 import { getTwitterVideoSrc } from "@/lib/twitter/video-src";
 import { cn } from "@/lib/utils";
 import type { TwitterDetails } from "./types";
@@ -76,6 +81,26 @@ export function TwitterCard({
       ? getTwitterVideoSrc({ media: coverMedia, quality: "lowest", itemId })
       : null;
   const shouldAutoplay = autoplayAllowed && !!videoSrc;
+
+  const article = tweetArticleCard(twitterDetails);
+  if (article) {
+    return (
+      <ArticleCard
+        title={article.title}
+        description={article.description}
+        content={null}
+        domain={null}
+        readingTime={null}
+        author={tweetAuthorLabel(twitterDetails)}
+        faviconUrl={authorAvatarSrc}
+        coverUrl={previewImage}
+        coverBlurDataUrl={blurDataUrl}
+        statusBadge={<CardCornerBadge icon={<TwitterIcon />} />}
+        reserveBadgeSpace
+        onClick={onClick}
+      />
+    );
+  }
 
   return (
     <button
