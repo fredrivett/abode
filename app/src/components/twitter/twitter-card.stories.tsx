@@ -300,12 +300,12 @@ export const LongFormPost: Story = {
   ],
 };
 
-/** An X Article post: previews its cover */
+/** An X Article post: its cover, captioned with title and author like an article */
 export const Article: Story = {
   args: { twitterDetails: storyArticleTweet },
 };
 
-/** An X Article without a cover: previews its title */
+/** An X Article without a cover: title, teaser and author, like an article */
 export const ArticleWithoutCover: Story = {
   args: {
     twitterDetails: {
@@ -315,7 +315,7 @@ export const ArticleWithoutCover: Story = {
   },
   decorators: [
     (Story) => (
-      <div className="h-[160px] w-[250px]">
+      <div className="w-[250px]">
         <Story />
       </div>
     ),

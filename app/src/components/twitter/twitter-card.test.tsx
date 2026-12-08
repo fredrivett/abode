@@ -176,4 +176,31 @@ describe("TwitterCard", () => {
     );
     expect(screen.getByText("Notes on mapmaking")).toBeInTheDocument();
   });
+
+  it("captions an Article's cover with its title and author", () => {
+    render(
+      <TwitterCard
+        twitterDetails={{
+          ...baseTweet,
+          text: "Do the maths.",
+          card: {
+            type: "article",
+            title: "Notes on mapmaking",
+            description: "Every map is a compromise.",
+            url: "https://x.com/i/article/1",
+            imageUrl: "https://pbs.twimg.com/media/cover.jpg",
+          },
+        }}
+        itemId="item-1"
+        onClick={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole("img", { name: "Notes on mapmaking" }),
+    ).toHaveAttribute("src", "https://pbs.twimg.com/media/cover.jpg");
+    expect(screen.getByText("Notes on mapmaking")).toBeInTheDocument();
+    expect(screen.getByText("Cora Meridian")).toBeInTheDocument();
+    // The post's own text gives way to the Article
+    expect(screen.queryByText("Do the maths.")).not.toBeInTheDocument();
+  });
 });

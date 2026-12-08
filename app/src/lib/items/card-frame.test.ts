@@ -130,6 +130,72 @@ describe("getCardFrame", () => {
     expect(ratio(long)).toBeGreaterThan(ratio(short));
   });
 
+  it("sizes a media-less X Article like the article card it renders as", () => {
+    const tweet = (
+      card: Record<string, unknown>,
+      authorName = "Nadia Builds",
+    ) =>
+      item({
+        kind: "twitter",
+        twitterDetails: {
+          authorName,
+          authorUsername: "nadiabuilds",
+          text: "Do the maths.",
+          media: null,
+          card: {
+            type: "article",
+            title: "What a year of composting taught me",
+            description:
+              "Twelve months ago I started a compost heap with no idea what I was doing.",
+            url: "https://x.com/i/article/1",
+            ...card,
+          },
+        },
+      });
+    const article = (
+      fields: Record<string, unknown>,
+      author = "Nadia Builds",
+    ) =>
+      item({
+        title: "What a year of composting taught me",
+        articleDetails: { author },
+        ...fields,
+      });
+
+    // Cover: a default-shaped cover band plus title and byline
+    expect(
+      getCardFrame(tweet({ imageUrl: "https://pbs.twimg.com/c.jpg" }), CONTEXT),
+    ).toEqual(
+      getCardFrame(
+        article({ kind: "webpage", coverFileKey: "u/cover.jpg" }),
+        CONTEXT,
+      ),
+    );
+    // No cover: title (inset for the badge), teaser and byline
+    const coverless = article({
+      kind: "article",
+      description:
+        "Twelve months ago I started a compost heap with no idea what I was doing.",
+    });
+    expect(getCardFrame(tweet({ imageUrl: null }), CONTEXT)).toEqual(
+      getCardFrame(coverless, CONTEXT),
+    );
+    // A blank display name falls back to the handle in the byline
+    expect(getCardFrame(tweet({ imageUrl: null }, " "), CONTEXT)).toEqual(
+      getCardFrame(
+        article(
+          {
+            kind: "article",
+            description:
+              "Twelve months ago I started a compost heap with no idea what I was doing.",
+          },
+          "@nadiabuilds",
+        ),
+        CONTEXT,
+      ),
+    );
+  });
+
   it("sizes a note by its content", () => {
     const short = getCardFrame(
       item({ kind: "note", noteDetails: { content: "hi" } }),

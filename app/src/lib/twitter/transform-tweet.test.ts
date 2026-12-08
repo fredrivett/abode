@@ -104,6 +104,16 @@ describe("extractTweetCard", () => {
     });
   });
 
+  it("strips X's object replacement character from an Article title", () => {
+    const tweet = {
+      ...articleTweet,
+      article: { rest_id: "9", title: "\uFFFCThe software foundry metaphor" },
+    } as RawTweet;
+    expect(extractTweetCard(tweet)?.title).toBe(
+      "The software foundry metaphor",
+    );
+  });
+
   it("leaves the cover null when an Article has none", () => {
     const tweet = {
       ...articleTweet,
