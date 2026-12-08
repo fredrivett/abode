@@ -96,11 +96,15 @@ export function useHighlightInk({
   // Ids whose ink is still wet; dried ink must not replay when a line remounts
   const [wet, setWet] = useState<ReadonlySet<string>>(() => new Set());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: highlights changing means the marks were re-applied
+  // The owner view's loading fallback is a fresh `[]` every render; key on content
+  // so only a real change re-measures and re-creates the observer
+  const highlightsKey = JSON.stringify(highlights);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: highlightsKey changing means the marks were re-applied
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    // Skip unchanged layouts: callers may pass a fresh `highlights` array every render
+    // Skip unchanged layouts, e.g. a resize that didn't rewrap any line
     const update = () => {
       const next = measure(container);
       const key = JSON.stringify(Array.from(next));
@@ -113,7 +117,7 @@ export function useHighlightInk({
     observer.observe(container);
     void document.fonts?.ready.then(update);
     return () => observer.disconnect();
-  }, [containerRef, highlights]);
+  }, [containerRef, highlightsKey]);
 
   const drawHighlight = useCallback((id: string) => {
     setDraws((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));

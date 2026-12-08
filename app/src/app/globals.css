@@ -271,7 +271,6 @@
   position: absolute;
   overflow: visible;
   opacity: 0.55;
-  transition: opacity 150ms ease-out;
 }
 
 .highlight-ink path {
@@ -302,6 +301,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .highlight-ink {
+    transition: opacity 150ms ease-out;
+  }
+
   .highlight-ink-wet {
     animation:
       highlight-ink-draw var(--ink-draw-duration) cubic-bezier(0.35, 0.1, 0.4, 1) var(--ink-draw-delay) backwards,
