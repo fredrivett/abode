@@ -329,8 +329,9 @@ test.describe("Invite Cascade Deletion Behavior", () => {
     const usernameInput = inviteePage.getByLabel(/username/i);
     await usernameInput.clear();
     await usernameInput.fill("t7_invitee");
+    // 1s debounce, then a request that compiles the route on the dev server's first hit (~4s on CI)
     await expect(inviteePage.getByText("available")).toBeVisible({
-      timeout: 5000,
+      timeout: 15000,
     });
     await inviteePage.getByLabel(/password/i).fill(DEFAULT_PASSWORD);
     await inviteePage.getByRole("button", { name: /create account/i }).click();
