@@ -2,6 +2,10 @@
 
 import Markdown from "markdown-to-jsx";
 import { type ReactNode, useEffect, useRef } from "react";
+import {
+  INK_MARK_CLASS,
+  useHighlightInk,
+} from "@/components/article/highlight-ink";
 import { TweetEmbed } from "@/components/article/tweet-embed";
 import {
   toRange,
@@ -24,9 +28,6 @@ type Props = {
   /** Changing this re-scrolls to the same highlight */
   scrollRequestKey?: number;
 };
-
-const HIGHLIGHT_CLASS =
-  "bg-yellow-400/25 dark:bg-yellow-500/30 text-inherit transition-colors data-[flash]:animate-highlight-flash";
 
 const TWEET_MARKER_REGEX = /^\[\[TWEET:(\d+)\]\]$/;
 
@@ -62,7 +63,7 @@ function TweetParagraph({ children }: { children?: ReactNode }) {
  * Unlike HighlightableArticle (which fetches highlights from the owner-only
  * API and supports creating/deleting them), this renders server-provided
  * highlights directly so signed-out viewers can see a shared article with its
- * highlights. It still supports scroll-to/flash for a `scrollToHighlightId`.
+ * highlights. It still scrolls to and redraws a `scrollToHighlightId`.
  */
 export function ReadOnlyArticle({
   content,
@@ -99,12 +100,18 @@ export function ReadOnlyArticle({
         highlight.endOffset,
       );
       if (range) {
-        wrapRangeWithHighlight(range, highlight.id, HIGHLIGHT_CLASS);
+        wrapRangeWithHighlight(range, highlight.id, INK_MARK_CLASS);
       }
     }
   }, [highlights]);
 
-  // Scroll to and flash the target highlight when present.
+  // After the effect above: measures the marks it wraps
+  const { inkLayer, drawHighlight } = useHighlightInk({
+    containerRef: contentRef,
+    highlights,
+  });
+
+  // Scroll to and redraw the target highlight when present.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrollRequestKey deliberately re-triggers the scroll for the same id
   useEffect(() => {
     if (!scrollToHighlightId) return;
@@ -120,32 +127,24 @@ export function ReadOnlyArticle({
     if (marks.length === 0) return;
 
     marks[0].scrollIntoView({ behavior: "smooth", block: "center" });
-
-    for (const mark of marks) {
-      mark.dataset.flash = "";
-    }
-
-    const timeout = setTimeout(() => {
-      for (const mark of marks) {
-        delete mark.dataset.flash;
-      }
-    }, 1500);
-
-    return () => clearTimeout(timeout);
-  }, [scrollToHighlightId, scrollRequestKey]);
+    drawHighlight(scrollToHighlightId);
+  }, [scrollToHighlightId, scrollRequestKey, drawHighlight]);
 
   return (
-    <div ref={contentRef}>
-      <Markdown
-        className={className}
-        options={{
-          overrides: {
-            p: TweetParagraph,
-          },
-        }}
-      >
-        {content}
-      </Markdown>
+    <div className="relative isolate">
+      <div ref={contentRef}>
+        <Markdown
+          className={className}
+          options={{
+            overrides: {
+              p: TweetParagraph,
+            },
+          }}
+        >
+          {content}
+        </Markdown>
+      </div>
+      {inkLayer}
     </div>
   );
 }

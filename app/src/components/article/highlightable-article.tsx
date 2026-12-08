@@ -24,6 +24,7 @@ import {
   useDeleteHighlight,
   useItemHighlights,
 } from "@/lib/highlights/use-highlights";
+import { INK_MARK_CLASS, useHighlightInk } from "./highlight-ink";
 import { TweetEmbed } from "./tweet-embed";
 
 type HighlightData = Pick<
@@ -60,8 +61,7 @@ type ClickedHighlightState = {
   confirmDelete: boolean;
 } | null;
 
-const HIGHLIGHT_CLASS =
-  "bg-yellow-400/25 dark:bg-yellow-500/30 text-inherit cursor-pointer transition-colors data-[active]:bg-yellow-400/40 dark:data-[active]:bg-yellow-500/50 data-[flash]:animate-highlight-flash";
+const HIGHLIGHT_CLASS = `${INK_MARK_CLASS} cursor-pointer`;
 
 const TWEET_MARKER_REGEX = /^\[\[TWEET:(\d+)\]\]$/;
 
@@ -161,55 +161,27 @@ export function HighlightableArticle({
     }
   }, [highlights]);
 
-  // Scroll to highlight and flash it when scrollToHighlightId changes
+  // After the effect above: measures the marks it wraps
+  const { inkLayer, drawHighlight } = useHighlightInk({
+    containerRef: contentRef,
+    highlights,
+    activeId: activeHighlightId,
+  });
+
+  // Scroll to a highlight and redraw its ink when scrollToHighlightId changes
   useEffect(() => {
     if (!scrollToHighlightId) return;
     const container = contentRef.current;
     if (!container) return;
 
-    const marks = container.querySelectorAll(
+    const firstMark = container.querySelector(
       `mark[data-highlight-id="${scrollToHighlightId}"]`,
     );
-    if (marks.length === 0) return;
+    if (!firstMark) return;
 
-    // Get the first mark element for scrolling
-    const firstMark = marks[0] as HTMLElement;
-
-    // Scroll into view
     firstMark.scrollIntoView({ behavior: "smooth", block: "center" });
-
-    // Flash all marks with this highlight id
-    for (const mark of marks) {
-      const el = mark as HTMLElement;
-      el.dataset.flash = "";
-    }
-
-    // Remove flash after animation
-    const timeout = setTimeout(() => {
-      for (const mark of marks) {
-        const el = mark as HTMLElement;
-        delete el.dataset.flash;
-      }
-    }, 1500);
-
-    return () => clearTimeout(timeout);
-  }, [scrollToHighlightId]);
-
-  // Handle hover state for highlights
-  useEffect(() => {
-    const container = contentRef.current;
-    if (!container) return;
-
-    const marks = container.querySelectorAll("mark[data-highlight-id]");
-    for (const mark of marks) {
-      const el = mark as HTMLElement;
-      if (el.dataset.highlightId === activeHighlightId) {
-        el.dataset.active = "";
-      } else {
-        delete el.dataset.active;
-      }
-    }
-  }, [activeHighlightId]);
+    drawHighlight(scrollToHighlightId);
+  }, [scrollToHighlightId, drawHighlight]);
 
   const syncSelection = useCallback(() => {
     const container = contentRef.current;
@@ -350,11 +322,13 @@ export function HighlightableArticle({
     if (!selection) return;
 
     try {
-      await createHighlight.mutateAsync({
+      const created = await createHighlight.mutateAsync({
         startOffset: selection.startOffset,
         endOffset: selection.endOffset,
         text: selection.text,
       });
+      // Its ink sweeps in once the refetched highlight is wrapped
+      drawHighlight(created.id);
 
       // Clear selection
       window.getSelection()?.removeAllRanges();
@@ -366,7 +340,7 @@ export function HighlightableArticle({
     } finally {
       pressingPopoverRef.current = false;
     }
-  }, [selection, createHighlight]);
+  }, [selection, createHighlight, drawHighlight]);
 
   // Leaves the text selected: an outside press may be the user adjusting the
   // selection handles, and a new selection reopens the popover
@@ -427,30 +401,34 @@ export function HighlightableArticle({
 
   return (
     <div ref={containerRef}>
-      {/* select-text: the item dialog's swipe-to-dismiss drag disables text
-          selection (and the iOS callout) on touch devices */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: Event delegation for highlights */}
-      <div
-        ref={contentRef}
-        className="select-text [-webkit-touch-callout:default]"
-        onPointerDown={handlePointerDown}
-        onMouseOver={handleMouseOver}
-        onMouseOut={handleMouseOut}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-      >
-        <Markdown
-          className={className}
-          options={{
-            overrides: {
-              p: TweetParagraph,
-            },
-          }}
+      {/* isolate: the ink layer paints behind the text but above the page */}
+      <div className="relative isolate">
+        {/* select-text: the item dialog's swipe-to-dismiss drag disables text
+            selection (and the iOS callout) on touch devices */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: Event delegation for highlights */}
+        <div
+          ref={contentRef}
+          className="select-text [-webkit-touch-callout:default]"
+          onPointerDown={handlePointerDown}
+          onMouseOver={handleMouseOver}
+          onMouseOut={handleMouseOut}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onClick={handleClick}
+          onKeyDown={handleKeyDown}
         >
-          {content}
-        </Markdown>
+          <Markdown
+            className={className}
+            options={{
+              overrides: {
+                p: TweetParagraph,
+              },
+            }}
+          >
+            {content}
+          </Markdown>
+        </div>
+        {inkLayer}
       </div>
 
       <Popover
