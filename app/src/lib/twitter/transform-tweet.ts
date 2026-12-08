@@ -130,12 +130,15 @@ function articleUrl(article: RawArticle): string | null {
  */
 export function extractTweetCard(tweet: RawTweet): TwitterDetails["card"] {
   const { article } = tweet;
-  if (article?.title) {
+  // X prefixes some Article titles with U+FFFC (object replacement), which
+  // renders as an "OBJ" box
+  const articleTitle = article?.title?.replace(/\uFFFC/g, "").trim();
+  if (article && articleTitle) {
     const url = articleUrl(article);
     if (url) {
       return {
         type: "article",
-        title: article.title,
+        title: articleTitle,
         description: article.preview_text ?? "",
         url,
         imageUrl: article.cover_media?.media_info?.original_img_url ?? null,
