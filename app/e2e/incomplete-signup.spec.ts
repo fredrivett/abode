@@ -41,7 +41,8 @@ test.describe("Incomplete signup (no username)", () => {
     const usernameInput = page.getByLabel(/username/i);
     await usernameInput.clear();
     await usernameInput.fill("nouser_gated");
-    await expect(page.getByText("available")).toBeVisible({ timeout: 5000 });
+    // 1s debounce, then a request that compiles the route on the dev server's first hit (~4s on CI)
+    await expect(page.getByText("available")).toBeVisible({ timeout: 15000 });
     await page.getByRole("button", { name: /continue/i }).click();
 
     // 5. Error surfaced, and the user stays on /complete-signup (no account)

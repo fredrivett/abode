@@ -95,8 +95,8 @@ export async function signupViaInvite(
     await usernameInput.clear();
     await usernameInput.fill(credentials.username);
 
-    // Wait for username availability check to complete
-    await expect(page.getByText("available")).toBeVisible({ timeout: 5000 });
+    // Wait for username availability check to complete: 1s debounce, then a request that compiles the route on the dev server's first hit (~4s on CI)
+    await expect(page.getByText("available")).toBeVisible({ timeout: 15000 });
 
     // Fill password
     await page.getByLabel(/password/i).fill(credentials.password);
