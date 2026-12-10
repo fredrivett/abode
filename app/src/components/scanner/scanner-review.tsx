@@ -290,7 +290,7 @@ export function ScannerReview({
                     }}
                     aria-label={`Open page ${index + 1}`}
                     className={cn(
-                      "flex aspect-[3/4] w-full items-center justify-center rounded-md bg-white/5 p-2",
+                      "relative flex aspect-[3/4] w-full items-center justify-center rounded-md bg-white/5 p-2",
                       page.id === activeId && "ring-2 ring-sky-400",
                     )}
                   >
@@ -299,7 +299,8 @@ export function ScannerReview({
                       <img
                         src={preview.url}
                         alt=""
-                        className="max-h-full max-w-full object-contain shadow-lg"
+                        // Out of flow: Safari sizes an in-flow image by its own height, stretching the card
+                        className="absolute inset-2 m-auto max-h-[calc(100%-1rem)] max-w-[calc(100%-1rem)] object-contain shadow-lg"
                       />
                     ) : failed ? (
                       <span className="text-center text-white/70 text-xs">
