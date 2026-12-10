@@ -132,6 +132,7 @@ enum ProcessingErrorReason {
   enqueue_failed // the background run was never enqueued (tasks.trigger threw at save time)
   file_unreadable // uploaded file is damaged, password-protected or not what its type claims (e.g. a PDF)
   document_too_long // uploaded document is past the page safety ceiling (MAX_PDF_PAGES)
+  ai_provider_unavailable // the AI provider refused the call: bad or revoked key, no credit left, or rate limited past retries
   unknown // catch-all
 }
 
@@ -210,7 +211,10 @@ model Item {
   // stage means the reaper threshold only has to cover one stage's lifespan.
   processingStartedAt DateTime @default(now()) @map("processing_started_at")
 
-  // Why processing failed (only set when processingStatus = failed). Null otherwise.
+  // Why processing failed (set when processingStatus = failed). Also set to
+  // ai_provider_unavailable on a completed item whose AI enrichment was skipped
+  // during a provider outage, so /admin/processing can list it for reprocess.
+  // Null otherwise.
   processingError ProcessingErrorReason? @map("processing_error")
 
   // Source tracking
