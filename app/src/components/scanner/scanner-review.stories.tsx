@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { previewKey } from "@/lib/scanner/pages";
 import { ScannerReview } from "./scanner-review";
 import { samplePages } from "./scanner-review.fixtures";
@@ -69,3 +70,37 @@ export const RenderFailed: Story = {
 };
 
 export const Saving: Story = { args: { saving: true } };
+
+const mixed = samplePages(3, [980, 760, 594]);
+
+/**
+ * Arrange with pages of different proportions: every card keeps one size, so
+ * the number/arrow rows line up. Also runs in WebKit (`test:storybook:webkit`),
+ * where a tall scan once stretched its card
+ */
+export const ArrangeMixedProportions: Story = {
+  args: {
+    pages: mixed.pages,
+    previews: mixed.previews,
+    activeId: mixed.pages[0].id,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Arrange" }));
+    const cards = mixed.pages.map((_, i) =>
+      canvas.getByRole("button", { name: `Open page ${i + 1}` }),
+    );
+    await waitFor(() => {
+      for (const card of cards) {
+        expect(card.querySelector("img")?.complete).toBe(true);
+      }
+    });
+    // 3:4 cards, whatever the proportions of the page inside
+    for (const card of cards) {
+      expect(card.getBoundingClientRect().height).toBeCloseTo(
+        (card.getBoundingClientRect().width * 4) / 3,
+        0,
+      );
+    }
+  },
+};
