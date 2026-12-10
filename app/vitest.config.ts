@@ -53,14 +53,18 @@ export default defineConfig({
             provider: playwright({}),
             instances: [
               { browser: "chromium" },
-              // The card-height estimates must match WebKit's line breaking
-              // too (Safari, every iOS browser). Opt-in (`test:storybook:webkit`)
+              // Layouts that differ in WebKit (Safari, every iOS browser): the
+              // card-height estimates must match its line breaking too, and the
+              // scan review's cards once sized differently there. Opt-in (`test:storybook:webkit`)
               // so other runs, and Storybook's test panel, need only Chromium
               ...(process.env.STORYBOOK_WEBKIT
                 ? [
                     {
                       browser: "webkit" as const,
-                      include: ["src/lib/items/card-fit.stories.tsx"],
+                      include: [
+                        "src/lib/items/card-fit.stories.tsx",
+                        "src/components/scanner/scanner-review.stories.tsx",
+                      ],
                     },
                   ]
                 : []),

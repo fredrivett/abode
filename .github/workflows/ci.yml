@@ -130,9 +130,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key-for-ci
 
-      # Grid/CardFit again in WebKit, whose line breaking differs from
-      # Chromium's: the card-height estimates must fit both
-      - name: Run CardFit stories in WebKit
+      # Grid/CardFit and Scanner/ScannerReview again in WebKit, whose line
+      # breaking and layout differ from Chromium's: both must fit
+      - name: Run WebKit-sensitive stories in WebKit
         run: bun run test:storybook:webkit
 
       - name: Publish coverage to job summary
