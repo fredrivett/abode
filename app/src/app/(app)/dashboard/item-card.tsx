@@ -153,6 +153,10 @@ import { useUserStore } from "@/stores/user-store";
 import { AddToRoomPopover } from "./_components/add-to-room-popover";
 import { ColorHighlightOverlay } from "./_components/color-highlight-overlay";
 import { ColorsBar } from "./_components/colors-bar";
+import {
+  type CardRoom,
+  ItemCardContextMenu,
+} from "./_components/item-card-context-menu";
 import { ItemTypeField } from "./_components/item-type-field";
 import { LocationDisplay } from "./_components/location-display";
 import {
@@ -287,6 +291,8 @@ type ItemCardProps = {
    * remove the card, since deleting only updates the React Query items caches.
    */
   onDeleted?: () => void;
+  /** The manual room the card is shown in, for the menu's Remove from room */
+  room?: CardRoom;
 };
 
 /**
@@ -303,6 +309,7 @@ export function ItemCard({
   mimeType,
   canEdit = true,
   onDeleted,
+  room,
 }: ItemCardProps) {
   const removeCachedItem = useRemoveCachedItem();
   const gridImageSizes = useGridImageSizes();
@@ -454,20 +461,41 @@ export function ItemCard({
     });
   };
 
+  // Every card state gets the right-click menu; Delete reuses the card's dialog
+  const withMenu = (card: ReactNode) => (
+    <ItemCardContextMenu
+      item={item}
+      name={itemName}
+      canEdit={canEdit}
+      onOpen={handleOpenDetail}
+      onDelete={() => setShowDeleteDialog(true)}
+      room={room}
+    >
+      {card}
+      <DeleteItemDialog
+        open={showDeleteDialog}
+        onOpenChange={setShowDeleteDialog}
+        onConfirm={handleDelete}
+        isDeleting={isDeleting}
+        itemName={itemName}
+      />
+    </ItemCardContextMenu>
+  );
+
   if (error) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
       >
         <p className="text-destructive text-sm">{error}</p>
-      </div>
+      </div>,
     );
   }
 
   // Products without cover images get a placeholder card
   if (isProduct && !previewUrl && !imageFileKey) {
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -522,14 +550,14 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Books without cover images get a placeholder card
   if (isBook && !previewUrl && !imageFileKey) {
     const bookAuthors = item.bookDetails?.authors ?? [];
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -583,7 +611,7 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
@@ -603,7 +631,7 @@ export function ItemCard({
         articleDomain = new URL(item.sourceUrl).hostname;
       } catch {}
     }
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -650,7 +678,7 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
@@ -672,7 +700,7 @@ export function ItemCard({
       }
     }
     const PlaceholderIcon = isPdfAwaitingPages ? FileText : ExternalLink;
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -717,13 +745,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Note items render their text content directly (no cover image)
   if (isNote) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -748,13 +776,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Twitter items get the custom TwitterCard
   if (isTwitter && item.twitterDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -780,13 +808,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Instagram items get the custom InstagramCard
   if (isInstagram && item.instagramDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -811,13 +839,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Video items get the custom VideoCard
   if (isVideo && item.videoDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -843,13 +871,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Books with a cover get the 3D book treatment on a neutral surface
   if (isBook && previewUrl) {
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -887,12 +915,12 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   if (!previewUrl) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
@@ -901,12 +929,12 @@ export function ItemCard({
           label="Loading preview"
           className="text-gray-500 text-sm dark:text-gray-400"
         />
-      </div>
+      </div>,
     );
   }
 
   if (!hasDisplayableImage) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 px-4 py-6 text-center dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
@@ -931,14 +959,7 @@ export function ItemCard({
             </Button>
           </div>
         </div>
-        <DeleteItemDialog
-          open={showDeleteDialog}
-          onOpenChange={setShowDeleteDialog}
-          onConfirm={handleDelete}
-          isDeleting={isDeleting}
-          itemName={itemName}
-        />
-      </div>
+      </div>,
     );
   }
 
@@ -958,7 +979,7 @@ export function ItemCard({
       : topColor.hex
     : undefined;
 
-  return (
+  return withMenu(
     <>
       <div
         className={cn(
@@ -1027,7 +1048,7 @@ export function ItemCard({
           onDeleted={onDeleted}
         />
       )}
-    </>
+    </>,
   );
 }
 

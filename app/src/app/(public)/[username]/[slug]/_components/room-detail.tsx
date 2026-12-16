@@ -475,6 +475,15 @@ export function RoomDetail({
                     mimeType={meta.type as string | undefined}
                     canEdit={isOwner}
                     onDeleted={() => removeRoomItem(item.id)}
+                    room={
+                      isOwner && room.type === "manual"
+                        ? {
+                            id: room.id,
+                            name: roomName,
+                            onRemoved: () => removeRoomItem(item.id),
+                          }
+                        : undefined
+                    }
                   />
                 );
               }}
