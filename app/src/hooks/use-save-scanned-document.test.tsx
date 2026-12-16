@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   reveal: vi.fn(),
+  note: vi.fn(),
   preview: vi.fn(),
   isDailyLimitError: vi.fn(),
   capture: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@/stores/milestone-store", () => ({
 }));
 vi.mock("@/lib/api-hooks", () => ({
   useRevealCreatedItem: () => m.reveal,
+  useNoteIfHiddenFromHome: () => m.note,
 }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -202,6 +204,8 @@ describe("useSaveScannedDocument", () => {
     m.pathname = "/rooms/abc";
     await save([page()]);
     expect(m.push).toHaveBeenCalledWith("/dashboard");
+    // Home opens without the reveal, so this says if home hides the scan
+    expect(m.note).toHaveBeenCalledWith("item-1");
     expect(m.reveal).not.toHaveBeenCalled();
   });
 

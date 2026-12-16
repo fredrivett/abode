@@ -315,16 +315,7 @@ export function useRevealCreatedItem() {
       const searching = hasSearchCriteria(
         parseSearchParams(new URLSearchParams(window.location.search)),
       );
-      // Unloaded rules aren't "nothing hidden": load them before filtering
-      const hiddenKinds =
-        (
-          await queryClient
-            .ensureQueryData<{ hiddenKinds: ItemKind[] }>({
-              queryKey: HOME_FEED_QUERY_KEY,
-              queryFn: () => api.get("/api/v1/user/home-feed"),
-            })
-            .catch(() => null)
-        )?.hiddenKinds ?? [];
+      const hiddenKinds = await loadHomeHiddenKinds(queryClient);
       // No list loaded counts as listed: its first fetch includes the item
       // (or leaves it out, when its kind is hidden from home)
       const isListed = () =>
@@ -378,6 +369,49 @@ export function useRevealCreatedItem() {
         "(prefers-reduced-motion: reduce)",
       ).matches;
       window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+    },
+    [queryClient],
+  );
+}
+
+/**
+ * The kinds home hides, loading them first when they aren't yet: unloaded
+ * rules aren't "nothing hidden". A failed load counts as nothing hidden
+ */
+async function loadHomeHiddenKinds(
+  queryClient: QueryClient,
+): Promise<ItemKind[]> {
+  const settings = await queryClient
+    .ensureQueryData<{ hiddenKinds: ItemKind[] }>({
+      queryKey: HOME_FEED_QUERY_KEY,
+      queryFn: () => api.get("/api/v1/user/home-feed"),
+    })
+    .catch(() => null);
+  return settings?.hiddenKinds ?? [];
+}
+
+/**
+ * Returns a stable callback for a save made away from the dashboard, which
+ * then opens home without the reveal: when home hides the new item's kind,
+ * its save toast says so. A link has no kind until processing ends, so a
+ * link save stays as it is.
+ */
+export function useNoteIfHiddenFromHome() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (itemId: string): Promise<void> => {
+      const hiddenKinds = await loadHomeHiddenKinds(queryClient);
+      if (hiddenKinds.length === 0) return;
+      try {
+        const {
+          items: [item],
+        } = await api.get<ItemsByIdResponse>(`/api/v1/items?ids=${itemId}`);
+        if (item?.kind && hiddenKinds.includes(item.kind)) {
+          noteWhereSaved(itemId, "Hidden from home by your home feed settings");
+        }
+      } catch {
+        // Only the toast's extra line is lost
+      }
     },
     [queryClient],
   );
