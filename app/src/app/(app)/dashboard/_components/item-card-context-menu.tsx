@@ -22,7 +22,6 @@ import {
 import Link from "next/link";
 import posthog from "posthog-js";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { BookReadingStatusIcon } from "@/components/book/book-reading-status-icon";
 import {
   DropdownMenu,
@@ -41,14 +40,15 @@ import {
 import { IsLoading } from "@/components/ui/is-loading";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { api } from "@/lib/api-client";
-import { useRefreshCachedItems } from "@/lib/api-hooks";
 import {
   BOOK_READING_STATUS_LABELS,
   BOOK_READING_STATUS_ORDER,
 } from "@/lib/items/book-reading-status";
 import { useArticleReading } from "@/lib/items/use-article-reading";
 import { useItemActions } from "@/lib/items/use-item-actions";
+import { useRoomMembership } from "@/lib/items/use-room-membership";
 import type { Item } from "@/lib/types/item";
+import { isValidUrl } from "@/lib/url-utils";
 import { useUserStore } from "@/stores/user-store";
 
 /** The manual room a card is shown in, so the menu can take the item out of it */
@@ -174,6 +174,9 @@ function ItemMenuItems({
     (item.kind === "article" || item.kind === "webpage") && !!item.coverFileKey;
   const readAt = item.kind === "article" ? item.articleDetails?.readAt : null;
   const book = item.kind === "book" ? item.bookDetails : null;
+  // Stored URLs aren't trusted as links: only http(s) gets Open original
+  const sourceUrl =
+    item.sourceUrl && isValidUrl(item.sourceUrl) ? item.sourceUrl : null;
 
   return (
     <>
@@ -181,19 +184,15 @@ function ItemMenuItems({
         <Maximize2 />
         Open
       </DropdownMenuItem>
-      {item.sourceUrl && (
+      {sourceUrl && (
         <>
           <DropdownMenuItem asChild>
-            <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">
+            <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
               <ExternalLink />
               Open original
             </a>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() =>
-              item.sourceUrl && void linkCopy.copy(item.sourceUrl)
-            }
-          >
+          <DropdownMenuItem onSelect={() => void linkCopy.copy(sourceUrl)}>
             <Link2 />
             Copy link
           </DropdownMenuItem>
@@ -346,8 +345,9 @@ type ManualRoom = { id: string; name: string; emoji: string | null };
 
 /** Submenu listing the owner's manual rooms, ticked where the item is in one */
 function AddToRoomSub({ item }: { item: Item }) {
-  const refreshCachedItems = useRefreshCachedItems();
-  const [rooms, setRooms] = useState<ManualRoom[] | null>(null);
+  const { addToRoom, removeFromRoom } = useRoomMembership(item.id);
+  // null until loaded; "error" when loading failed, retried on the next open
+  const [rooms, setRooms] = useState<ManualRoom[] | "error" | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
   // Fetched when the submenu first opens, like the dialog's room picker
@@ -361,38 +361,19 @@ function AddToRoomSub({ item }: { item: Item }) {
       .then(setRooms)
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") return;
-        toast.error("Failed to load rooms");
+        setRooms("error");
       });
     return () => controller.abort();
   }, [isOpen, rooms]);
 
-  const toggleRoom = async (room: ManualRoom, add: boolean) => {
-    try {
-      if (add) {
-        await api.post(`/api/v1/rooms/${room.id}/items`, { itemId: item.id });
-        // Not the room name: rooms can be private and their names are content
-        posthog.capture("item_added_to_room", {
-          item_id: item.id,
-          room_id: room.id,
-        });
-      } else {
-        await api.delete(`/api/v1/rooms/${room.id}/items`, {
-          body: JSON.stringify({ itemId: item.id }),
-        });
-      }
-      toast.success(
-        add ? `Added to ${room.name}` : `Removed from ${room.name}`,
-      );
-      // The item's room list changed; refetch it so the dialog shows it too
-      void refreshCachedItems([item.id]);
-    } catch (error) {
-      posthog.captureException(error);
-      toast.error(add ? "Failed to add to room" : "Failed to remove from room");
-    }
-  };
-
   return (
-    <DropdownMenuSub open={isOpen} onOpenChange={setIsOpen}>
+    <DropdownMenuSub
+      open={isOpen}
+      onOpenChange={(open) => {
+        setIsOpen(open);
+        if (!open && rooms === "error") setRooms(null);
+      }}
+    >
       <DropdownMenuSubTrigger>
         <DoorOpen />
         Add to room
@@ -402,6 +383,8 @@ function AddToRoomSub({ item }: { item: Item }) {
           <div className="px-2 py-1.5 text-muted-foreground text-sm">
             <IsLoading label="Loading rooms" />
           </div>
+        ) : rooms === "error" ? (
+          <DropdownMenuItem disabled>Couldn't load rooms</DropdownMenuItem>
         ) : rooms.length === 0 ? (
           <DropdownMenuItem asChild>
             <Link href="/rooms/new">Create a room</Link>
@@ -413,7 +396,9 @@ function AddToRoomSub({ item }: { item: Item }) {
               <DropdownMenuCheckboxItem
                 key={room.id}
                 checked={inRoom}
-                onCheckedChange={(checked) => void toggleRoom(room, checked)}
+                onCheckedChange={(checked) =>
+                  void (checked ? addToRoom(room) : removeFromRoom(room))
+                }
               >
                 {room.emoji && <span>{room.emoji}</span>}
                 <span className="truncate">{room.name}</span>
@@ -433,16 +418,9 @@ function RemoveFromRoomItem({
   itemId: string;
   room: CardRoom;
 }) {
+  const { removeFromRoom } = useRoomMembership(itemId);
   const handleRemove = async () => {
-    try {
-      await api.delete(`/api/v1/rooms/${room.id}/items`, {
-        body: JSON.stringify({ itemId }),
-      });
-      room.onRemoved();
-      toast.success(`Removed from ${room.name}`);
-    } catch {
-      toast.error("Failed to remove from room");
-    }
+    if (await removeFromRoom(room)) room.onRemoved();
   };
 
   return (

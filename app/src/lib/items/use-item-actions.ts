@@ -91,7 +91,8 @@ export function useItemActions(item: Item) {
         });
       }
       return true;
-    } catch {
+    } catch (error) {
+      log.error({ error }, "Reading status error");
       toast.error("Failed to update reading status");
       return false;
     }

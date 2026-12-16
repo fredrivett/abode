@@ -88,6 +88,13 @@ describe("ItemCardContextMenu", () => {
     ).toHaveAttribute("href", "https://example.com/post");
   });
 
+  it("offers no link entries for a source URL that isn't http(s)", () => {
+    renderMenu({ item: { ...note, sourceUrl: "javascript:alert(1)" } });
+    openMenu();
+
+    expect(menuItemNames()).toEqual(["Open"]);
+  });
+
   it("gives the owner their actions, without the admin group", () => {
     renderMenu({ canEdit: true });
     openMenu();

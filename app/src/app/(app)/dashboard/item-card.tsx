@@ -126,6 +126,7 @@ import { shouldShowMissingFile } from "@/lib/items/missing-file";
 import { getProcessingErrorCopy } from "@/lib/items/processing-error-copy";
 import { supportsSimilarImages } from "@/lib/items/similar-images-support";
 import { useItemActions } from "@/lib/items/use-item-actions";
+import { useRoomMembership } from "@/lib/items/use-room-membership";
 import {
   MAX_USER_TAG_LENGTH,
   MAX_USER_TAGS,
@@ -1090,23 +1091,14 @@ function RemoveFromRoomButton({
   onRemoved,
 }: RemoveFromRoomButtonProps) {
   const [isRemoving, setIsRemoving] = useState(false);
+  const { removeFromRoom } = useRoomMembership(itemId);
 
   const handleRemove = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsRemoving(true);
-
-    try {
-      await api.delete(`/api/v1/rooms/${room.id}/items`, {
-        body: JSON.stringify({ itemId }),
-      });
-      onRemoved();
-      toast.success(`Removed from ${room.name}`);
-    } catch {
-      toast.error("Failed to remove from room");
-    } finally {
-      setIsRemoving(false);
-    }
+    if (await removeFromRoom(room)) onRemoved();
+    setIsRemoving(false);
   };
 
   return (
