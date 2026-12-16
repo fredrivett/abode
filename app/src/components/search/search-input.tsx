@@ -384,12 +384,12 @@ export function SearchInput({
     <div ref={containerRef} className={cn("relative", className)}>
       <div className="flex flex-wrap items-center gap-2">
         {/* Filter chips */}
-        {/* lg:py-1 centres the first line of chips on the 38px field line, so
-            it stays level with the header's logo and actions when chips wrap */}
+        {/* md:py-1 centres the first line of chips on the 38px field line, so
+            it stays level with the logo, actions and Clear when chips wrap */}
         <FilterChips
           filters={value.filters}
           onRemove={disabled ? undefined : handleRemoveFilter}
-          className="lg:py-1"
+          className="md:py-1"
         />
 
         {/* Input + filter button wrapper - stays together when wrapping */}
