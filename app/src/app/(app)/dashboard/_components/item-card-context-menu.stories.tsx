@@ -8,7 +8,9 @@ import { useUserStore } from "@/stores/user-store";
 import { ItemCardContextMenu } from "./item-card-context-menu";
 
 const noop = () => {};
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
+});
 // Home hides documents, so articles show ticked under "Show articles on home"
 queryClient.setQueryData(HOME_FEED_QUERY_KEY, {
   hiddenKinds: ["document"],

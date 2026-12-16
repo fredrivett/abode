@@ -186,7 +186,7 @@ describe("ItemCardContextMenu", () => {
     );
   });
 
-  it("hides the item's type from home, with an undo", async () => {
+  it("hides the item's type from home, with an undo that keeps later changes", async () => {
     vi.mocked(api.get).mockResolvedValue({
       hiddenKinds: ["image"],
       hiddenCount: 3,
@@ -199,6 +199,11 @@ describe("ItemCardContextMenu", () => {
       name: "Show notes on home",
     });
     expect(show).toHaveAttribute("aria-checked", "true");
+    // Videos get hidden elsewhere while the toast is up
+    vi.mocked(api.get).mockResolvedValue({
+      hiddenKinds: ["image", "note", "video"],
+      hiddenCount: 5,
+    });
     fireEvent.click(show);
 
     await waitFor(() => expect(toast).toHaveBeenCalled());
@@ -208,10 +213,19 @@ describe("ItemCardContextMenu", () => {
     const [title, { action }] = vi.mocked(toast).mock.calls[0];
     expect(title).toBe("Notes hidden from home");
 
+    // Reopening the menu reloads the rules, picking up the videos
+    openMenu();
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitemcheckbox", { name: "Show notes on home" }),
+      ).toHaveAttribute("aria-checked", "false"),
+    );
+
     action.onClick();
     await waitFor(() =>
       expect(api.patch).toHaveBeenLastCalledWith("/api/v1/user/home-feed", {
-        hiddenKinds: ["image"],
+        hiddenKinds: ["image", "video"],
       }),
     );
   });

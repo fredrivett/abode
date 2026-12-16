@@ -1,6 +1,7 @@
 "use client";
 
 import type { BookReadingStatus, ItemKind } from "@prisma/client";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Check,
@@ -42,13 +43,14 @@ import {
 import { IsLoading } from "@/components/ui/is-loading";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { api } from "@/lib/api-client";
+import { HOME_FEED_QUERY_KEY } from "@/lib/api-hooks";
 import { ITEM_KIND_LABELS } from "@/lib/item-kind-reassignment";
 import {
   BOOK_READING_STATUS_LABELS,
   BOOK_READING_STATUS_ORDER,
 } from "@/lib/items/book-reading-status";
 import { useArticleReading } from "@/lib/items/use-article-reading";
-import { useHomeFeed } from "@/lib/items/use-home-feed";
+import { type HomeFeedSettings, useHomeFeed } from "@/lib/items/use-home-feed";
 import { useItemActions } from "@/lib/items/use-item-actions";
 import { useRoomMembership } from "@/lib/items/use-room-membership";
 import type { Item } from "@/lib/types/item";
@@ -352,6 +354,7 @@ const SETTING_ITEM_CLASS =
  */
 function ShowKindOnHomeItem({ kind }: { kind: ItemKind }) {
   const { settings, setHiddenKinds, isSaving } = useHomeFeed();
+  const queryClient = useQueryClient();
   if (!settings) return null;
   const { hiddenKinds } = settings;
   const shown = !hiddenKinds.includes(kind);
@@ -376,7 +379,16 @@ function ShowKindOnHomeItem({ kind }: { kind: ItemKind }) {
       duration: 8000,
       action: {
         label: "Undo",
-        onClick: () => setHiddenKinds({ hiddenKinds, source: "item_menu" }),
+        // Read the rules again, so changes made while the toast was up stay
+        onClick: () => {
+          const current =
+            queryClient.getQueryData<HomeFeedSettings>(HOME_FEED_QUERY_KEY)
+              ?.hiddenKinds ?? [];
+          setHiddenKinds({
+            hiddenKinds: current.filter((k) => k !== kind),
+            source: "item_menu",
+          });
+        },
       },
     });
   };
