@@ -19,7 +19,8 @@ const ALL_KINDS = Object.keys(ITEM_KIND_LABELS).filter(isItemKind);
 
 /** Settings → Home feed: the item kinds left off the home grid */
 export function HomeFeedSettings() {
-  const { settings, setHiddenKinds, isSaving } = useHomeFeed();
+  const { settings, loadFailed, retry, setHiddenKinds, isSaving } =
+    useHomeFeed();
   const hiddenKinds = settings?.hiddenKinds ?? [];
   const addable = ALL_KINDS.filter((kind) => !hiddenKinds.includes(kind));
 
@@ -30,12 +31,23 @@ export function HomeFeedSettings() {
         Home feed
       </h3>
       <p className="mt-1 text-muted-foreground text-sm">
-        Hide types of item you want to keep but not see, like scanned documents.
+        Hide item types you want to keep but not see, like scanned documents.
         They stay saved and searchable, and rooms still show them.
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {!settings ? (
+        {loadFailed && !settings ? (
+          <p className="text-muted-foreground text-sm">
+            Couldn&apos;t load your home feed.{" "}
+            <Button
+              variant="link"
+              className="h-auto p-0"
+              onClick={() => retry()}
+            >
+              Try again
+            </Button>
+          </p>
+        ) : !settings ? (
           <IsLoading label="Loading" />
         ) : hiddenKinds.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -45,7 +57,12 @@ export function HomeFeedSettings() {
           hiddenKinds.map((kind) => (
             <FilterChip
               key={kind}
-              filter={{ id: kind, type: "type", value: kind, negated: false }}
+              filter={{
+                id: kind,
+                type: "type",
+                value: ITEM_KIND_LABELS[kind],
+                negated: false,
+              }}
               onRemove={
                 isSaving
                   ? undefined

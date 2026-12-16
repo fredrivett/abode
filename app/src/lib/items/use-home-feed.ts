@@ -41,6 +41,8 @@ export function useHomeFeed({ enabled = true } = {}) {
         queryClient.setQueryData(HOME_FEED_QUERY_KEY, {
           ...previous,
           hiddenKinds,
+          // Only the server can count a new set; an empty one hides nothing
+          ...(hiddenKinds.length === 0 && { hiddenCount: 0 }),
         });
       }
       return { previous };
@@ -66,6 +68,8 @@ export function useHomeFeed({ enabled = true } = {}) {
 
   return {
     settings: query.data,
+    loadFailed: query.isError,
+    retry: query.refetch,
     setHiddenKinds: mutation.mutate,
     isSaving: mutation.isPending,
   };
