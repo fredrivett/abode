@@ -35,6 +35,7 @@ vi.mock("@/lib/logger.server", () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
 }));
 
+import { encodeCursor } from "@/lib/pagination";
 import { GET } from "./route";
 
 const USER = "user-1";
@@ -99,6 +100,27 @@ describe("GET /api/v1/items (home grid)", () => {
     expect(m.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
     // The count matches the grid, so "Showing all N items" stays honest
     expect(m.count).toHaveBeenCalledWith({ where });
+  });
+
+  it("keeps hidden kinds out of later pages too", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: ["document"] });
+    m.findMany.mockResolvedValue([]);
+    const cursor = encodeCursor({
+      addedAt: "2026-01-01T00:00:00.000Z",
+      id: uuid(9),
+    });
+
+    await call(`limit=20&cursor=${encodeURIComponent(cursor)}`);
+
+    // Both the home filter and the cursor are an OR; a spread would drop one
+    const { where } = m.findMany.mock.calls[0][0];
+    expect(where.AND).toEqual([
+      {
+        userId: USER,
+        OR: [{ kind: null }, { kind: { notIn: ["document"] } }],
+      },
+      expect.objectContaining({ OR: expect.any(Array) }),
+    ]);
   });
 
   it("filters nothing when no kinds are hidden", async () => {

@@ -91,19 +91,22 @@ export default async function DashboardPage({
 
   // Fetch only first page + 1 to check if there are more
   const fetchLimit = DEFAULT_PAGE_SIZE + 1;
-  const homeWhere = {
+  // Only the item queries wait on the hidden kinds
+  const homeWhere = getHomeHiddenKinds(user.id).then((hiddenKinds) => ({
     userId: user.id,
-    ...homeFeedWhere(await getHomeHiddenKinds(user.id)),
-  };
+    ...homeFeedWhere(hiddenKinds),
+  }));
 
   const [rawItems, total, initialNoteDraft, openItemRaw] = await Promise.all([
-    db.item.findMany({
-      where: homeWhere,
-      orderBy: ITEM_TIMELINE_ORDER_BY,
-      take: fetchLimit,
-      select: itemSelect,
-    }),
-    db.item.count({ where: homeWhere }),
+    homeWhere.then((where) =>
+      db.item.findMany({
+        where,
+        orderBy: ITEM_TIMELINE_ORDER_BY,
+        take: fetchLimit,
+        select: itemSelect,
+      }),
+    ),
+    homeWhere.then((where) => db.item.count({ where })),
     getNoteDraft(user.id),
     // Fetch the deep-linked/refreshed open item so its dialog reopens even
     // when it isn't on the first page of the grid

@@ -92,7 +92,10 @@ async function handleGET(
     let whereClause: Prisma.ItemWhereInput;
 
     if (cursorData) {
-      whereClause = { ...baseWhere, ...itemTimelineCursorWhere(cursorData) };
+      // AND, not a spread: the cursor and the home feed filter are both an `OR`
+      whereClause = {
+        AND: [baseWhere, itemTimelineCursorWhere(cursorData)],
+      };
     } else {
       whereClause = baseWhere;
     }
