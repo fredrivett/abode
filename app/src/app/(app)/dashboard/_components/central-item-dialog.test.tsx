@@ -105,13 +105,18 @@ const items = [
   { id: "b", title: "B", kind: "image", fileKey: "fb", coverFileKey: null },
 ] as unknown as Item[];
 
-function renderDialog(props?: { canEdit?: boolean; initialItem?: Item }) {
+function renderDialog(props?: {
+  canEdit?: boolean;
+  initialItem?: Item;
+  partialListItems?: boolean;
+}) {
   return render(
     <CentralItemDialog
       onItemRenamed={() => {}}
       canEdit={props?.canEdit ?? true}
       items={items}
       initialItem={props?.initialItem}
+      partialListItems={props?.partialListItems}
     />,
   );
 }
@@ -336,6 +341,39 @@ describe("CentralItemDialog", () => {
       <CentralItemDialog onItemRenamed={() => {}} canEdit items={items} />,
     );
     expect(screen.queryByTestId("body")).not.toBeInTheDocument();
+  });
+
+  it("shows a room owner the full item, not the room's public copy", () => {
+    dialogState = { openItemId: "b" };
+    const view = renderDialog({ partialListItems: true });
+    // The list's copy has no notes or sharing, so it never reaches the body
+    expect(screen.queryByTestId("body")).not.toBeInTheDocument();
+    expect(screen.getByTestId("skeleton")).toHaveAttribute("data-item", "b");
+
+    useItemReturn = {
+      data: { ...items[1], title: "B (full)" } as unknown as Item,
+    };
+    view.rerender(
+      <CentralItemDialog
+        onItemRenamed={() => {}}
+        canEdit
+        items={items}
+        partialListItems
+      />,
+    );
+    expect(screen.getByTestId("body")).toHaveAttribute(
+      "data-title",
+      "B (full)",
+    );
+  });
+
+  it("shows a room visitor the room's copy without fetching", () => {
+    dialogState = { openItemId: "b" };
+    useItemReturn = {
+      data: { ...items[1], title: "B (full)" } as unknown as Item,
+    };
+    renderDialog({ partialListItems: true, canEdit: false });
+    expect(screen.getByTestId("body")).toHaveAttribute("data-title", "B");
   });
 
   it("removes the dialog once the open item clears", () => {

@@ -620,6 +620,7 @@ export function RoomDetail({
         <CentralItemDialog
           items={items}
           canEdit={isOwner}
+          partialListItems
           onItemRenamed={patchRoomItemTitle}
           onItemDeleted={removeRoomItem}
         />
