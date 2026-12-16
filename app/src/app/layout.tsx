@@ -131,7 +131,12 @@ export default function RootLayout({
           <PostHogIdentity />
           <DebugTools />
         </QueryProvider>
-        <Toaster richColors theme="system" />
+        <Toaster
+          richColors
+          theme="system"
+          // Pin the 16px icon to the 19.5px title line, not the toast's centre
+          toastOptions={{ classNames: { icon: "self-start mt-0.5" } }}
+        />
       </body>
     </html>
   );
