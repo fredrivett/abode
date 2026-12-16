@@ -2,12 +2,20 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, fireEvent, screen, waitFor, within } from "storybook/test";
 import { NoteCard } from "@/components/note/note-card";
+import { HOME_FEED_QUERY_KEY } from "@/lib/api-hooks";
 import type { Item } from "@/lib/types/item";
 import { useUserStore } from "@/stores/user-store";
 import { ItemCardContextMenu } from "./item-card-context-menu";
 
 const noop = () => {};
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
+});
+// Home hides documents, so articles show ticked under "Show articles on home"
+queryClient.setQueryData(HOME_FEED_QUERY_KEY, {
+  hiddenKinds: ["document"],
+  hiddenCount: 4,
+});
 
 // A saved article: link entries, read toggle and cover toggle all apply
 const article = {

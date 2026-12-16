@@ -9,6 +9,10 @@ import { useUserStore } from "@/stores/user-store";
 import { ItemCardContextMenu } from "./item-card-context-menu";
 
 vi.mock("@/lib/supabase/client");
+const { toast } = vi.hoisted(() => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
+}));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/api-client", () => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
   isDailyLimitError: () => false,
@@ -178,6 +182,50 @@ describe("ItemCardContextMenu", () => {
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledWith("/api/v1/items/item-1", {
         shared: true,
+      }),
+    );
+  });
+
+  it("hides the item's type from home, with an undo that keeps later changes", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      hiddenKinds: ["image"],
+      hiddenCount: 3,
+    });
+    vi.mocked(api.patch).mockResolvedValue({});
+    renderMenu({ canEdit: true });
+    openMenu();
+
+    const show = await screen.findByRole("menuitemcheckbox", {
+      name: "Show notes on home",
+    });
+    expect(show).toHaveAttribute("aria-checked", "true");
+    // Videos get hidden elsewhere while the toast is up
+    vi.mocked(api.get).mockResolvedValue({
+      hiddenKinds: ["image", "note", "video"],
+      hiddenCount: 5,
+    });
+    fireEvent.click(show);
+
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(api.patch).toHaveBeenCalledWith("/api/v1/user/home-feed", {
+      hiddenKinds: ["image", "note"],
+    });
+    const [title, { action }] = vi.mocked(toast).mock.calls[0];
+    expect(title).toBe("Notes hidden from home");
+
+    // Reopening the menu reloads the rules, picking up the videos
+    openMenu();
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitemcheckbox", { name: "Show notes on home" }),
+      ).toHaveAttribute("aria-checked", "false"),
+    );
+
+    action.onClick();
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenLastCalledWith("/api/v1/user/home-feed", {
+        hiddenKinds: ["image", "video"],
       }),
     );
   });

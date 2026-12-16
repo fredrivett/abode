@@ -1,6 +1,7 @@
 "use client";
 
-import type { BookReadingStatus } from "@prisma/client";
+import type { BookReadingStatus, ItemKind } from "@prisma/client";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Check,
@@ -9,6 +10,7 @@ import {
   ExternalLink,
   Fingerprint,
   GlobeLock,
+  House,
   Image as ImageIcon,
   Link2,
   Maximize2,
@@ -22,6 +24,7 @@ import {
 import Link from "next/link";
 import posthog from "posthog-js";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { BookReadingStatusIcon } from "@/components/book/book-reading-status-icon";
 import {
   DropdownMenu,
@@ -40,11 +43,14 @@ import {
 import { IsLoading } from "@/components/ui/is-loading";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { api } from "@/lib/api-client";
+import { HOME_FEED_QUERY_KEY } from "@/lib/api-hooks";
+import { ITEM_KIND_LABELS } from "@/lib/item-kind-reassignment";
 import {
   BOOK_READING_STATUS_LABELS,
   BOOK_READING_STATUS_ORDER,
 } from "@/lib/items/book-reading-status";
 import { useArticleReading } from "@/lib/items/use-article-reading";
+import { type HomeFeedSettings, useHomeFeed } from "@/lib/items/use-home-feed";
 import { useItemActions } from "@/lib/items/use-item-actions";
 import { useRoomMembership } from "@/lib/items/use-room-membership";
 import type { Item } from "@/lib/types/item";
@@ -297,6 +303,7 @@ function ItemMenuItems({
             <GlobeLock />
             Exclude from public rooms
           </DropdownMenuCheckboxItem>
+          {item.kind && <ShowKindOnHomeItem kind={item.kind} />}
         </>
       )}
 
@@ -340,6 +347,65 @@ function ItemMenuItems({
 // icons line up with the rest
 const SETTING_ITEM_CLASS =
   "pr-8 pl-2 [&>span:first-child]:right-2 [&>span:first-child]:left-auto [&_svg:not([class*='text-'])]:text-muted-foreground";
+
+/**
+ * The home feed rule for the item's whole type, as in Settings → Home feed.
+ * Hiding can empty much of the grid at once, so it confirms with an Undo.
+ */
+function ShowKindOnHomeItem({ kind }: { kind: ItemKind }) {
+  const { settings, setHiddenKinds, isSaving } = useHomeFeed();
+  const queryClient = useQueryClient();
+  if (!settings) return null;
+  const { hiddenKinds } = settings;
+  const shown = !hiddenKinds.includes(kind);
+  // "Web pages", lowercased mid-sentence except the proper noun
+  const plural = `${ITEM_KIND_LABELS[kind]}s`.replace(/^(?!Instagram)./, (c) =>
+    c.toLowerCase(),
+  );
+
+  const toggle = (show: boolean) => {
+    setHiddenKinds({
+      hiddenKinds: show
+        ? hiddenKinds.filter((k) => k !== kind)
+        : [...hiddenKinds, kind],
+      source: "item_menu",
+    });
+    if (show) return;
+    // Shown now, not on success: the menu closes and unmounts this item, which
+    // drops per-call mutation callbacks. A failed save rolls back with its own toast
+    toast(`${ITEM_KIND_LABELS[kind]}s hidden from home`, {
+      description: "They stay saved and searchable",
+      // Twice the default, so there's time to notice the grid change and undo
+      duration: 8000,
+      action: {
+        label: "Undo",
+        // Read the rules again, so changes made while the toast was up stay
+        // (none after a sign-out cleared the cache, so there's nothing to undo)
+        onClick: () => {
+          const current =
+            queryClient.getQueryData<HomeFeedSettings>(HOME_FEED_QUERY_KEY);
+          if (!current) return;
+          setHiddenKinds({
+            hiddenKinds: current.hiddenKinds.filter((k) => k !== kind),
+            source: "item_menu",
+          });
+        },
+      },
+    });
+  };
+
+  return (
+    <DropdownMenuCheckboxItem
+      className={SETTING_ITEM_CLASS}
+      checked={shown}
+      disabled={isSaving}
+      onCheckedChange={toggle}
+    >
+      <House />
+      Show {plural} on home
+    </DropdownMenuCheckboxItem>
+  );
+}
 
 type ManualRoom = { id: string; name: string; emoji: string | null };
 
