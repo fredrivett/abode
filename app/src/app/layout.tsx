@@ -134,8 +134,20 @@ export default function RootLayout({
         <Toaster
           richColors
           theme="system"
-          // Pin the 16px icon to the 19.5px title line, not the toast's centre
-          toastOptions={{ classNames: { icon: "self-start mt-0.5" } }}
+          // Sonner's own styles beat utilities, hence the `!`s. The app font
+          // (Sonner defaults to the system one); the icon sits on the title's
+          // first baseline, shifted to centre on its capitals, while a
+          // one-line title stays centred on the 24px button; and the button
+          // takes a tint of the toast's colour
+          toastOptions={{
+            classNames: {
+              toast: "font-sans! items-baseline!",
+              icon: "translate-y-[5.5px]",
+              content: "min-h-6 justify-center",
+              actionButton:
+                "self-center bg-current/10! text-current! hover:bg-current/15! transition-colors",
+            },
+          }}
         />
       </body>
     </html>
