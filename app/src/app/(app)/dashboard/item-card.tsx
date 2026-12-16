@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProcessingStatus } from "@prisma/client";
 import {
   AlertCircle,
   BookOpen,
@@ -93,7 +92,7 @@ import { VideoDetailView } from "@/components/video/video-detail-view";
 import { WebpageLinkCard } from "@/components/webpage/webpage-link-card";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { api, isDailyLimitError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
 import {
   useRefreshCachedItems,
   useRemoveCachedItem,
@@ -122,11 +121,11 @@ import { getProxyImageUrl } from "@/lib/image-url";
 import { articleCardMode } from "@/lib/items/article-card-mode";
 import { shouldShowReadingStatusBadge } from "@/lib/items/book-reading-status";
 import { captureSourceLabel } from "@/lib/items/capture-source";
-import { downloadFileName } from "@/lib/items/download-file-name";
 import { hasKindSpecificCardContent } from "@/lib/items/kind-specific-card-content";
 import { shouldShowMissingFile } from "@/lib/items/missing-file";
 import { getProcessingErrorCopy } from "@/lib/items/processing-error-copy";
 import { supportsSimilarImages } from "@/lib/items/similar-images-support";
+import { useItemActions } from "@/lib/items/use-item-actions";
 import {
   MAX_USER_TAG_LENGTH,
   MAX_USER_TAGS,
@@ -142,15 +141,12 @@ import {
   chipSearchAnalytics,
   chipSearchState,
 } from "@/lib/search/chip-search";
-import { createClient } from "@/lib/supabase/client";
 import type {
   ExternalLink as ExternalLinkType,
   Item,
   ItemRoom,
 } from "@/lib/types/item";
-import { getAppBaseUrl } from "@/lib/url";
 import { isValidUrl } from "@/lib/url-utils";
-import { DAILY_LIMIT_REACHED_MESSAGE } from "@/lib/usage-limits.shared";
 import { cn } from "@/lib/utils";
 import { useMilestoneStore } from "@/stores/milestone-store";
 import { useUserStore } from "@/stores/user-store";
@@ -1539,6 +1535,7 @@ export function ItemDetailBody({
   const [hoveredColorHex, setHoveredColorHex] = useState<string | null>(null);
   const isAdmin = useUserStore((state) => state.isAdmin) ?? false;
   const username = useUserStore((state) => state.username);
+  const actions = useItemActions(item);
 
   const descriptionRef = useRef<HTMLParagraphElement>(null);
 
@@ -1676,57 +1673,20 @@ export function ItemDetailBody({
   const handleExcludeToggle = async () => {
     const newValue = !excludeFromPublicRooms;
     setIsSavingExclude(true);
-    try {
-      await api.patch(`/api/v1/items/${item.id}`, {
-        excludeFromPublicRooms: newValue,
-      });
+    if (await actions.setExcludeFromPublicRooms(newValue)) {
       setExcludeFromPublicRooms(newValue);
-
-      // Track item privacy change
-      posthog.capture("item_privacy_updated", {
-        item_id: item.id,
-        exclude_from_public: newValue,
-      });
-
-      toast.success(
-        newValue ? "Excluded from public rooms" : "Included in public rooms",
-      );
-    } catch (error) {
-      log.error({ error }, "Exclude toggle error");
-      toast.error("Failed to update setting");
-    } finally {
-      setIsSavingExclude(false);
     }
+    setIsSavingExclude(false);
   };
 
   const handleCoverToggle = async () => {
     const newHidden = !coverHidden;
     setIsSavingCover(true);
-    try {
-      const updated = await api.patch<Item>(`/api/v1/items/${item.id}`, {
-        coverHidden: newHidden,
-      });
-      setCoverHidden(newHidden);
-
-      posthog.capture("item_cover_visibility_updated", {
-        item_id: item.id,
-        cover_hidden: newHidden,
-      });
-
-      // The grid card swaps between cover and text immediately
-      replaceCachedItem(updated);
-      toast.success(newHidden ? "Cover hidden" : "Cover shown");
-    } catch (error) {
-      log.error({ error }, "Cover toggle error");
-      toast.error("Failed to update setting");
-    } finally {
-      setIsSavingCover(false);
-    }
+    if (await actions.setCoverHidden(newHidden)) setCoverHidden(newHidden);
+    setIsSavingCover(false);
   };
 
-  const shareUrl = username
-    ? `${getAppBaseUrl()}/@${username}/items/${item.id}`
-    : null;
+  const { shareUrl } = actions;
 
   // Only the owner shares highlights, and the link needs their username
   const openShareHighlight =
@@ -1754,20 +1714,8 @@ export function ItemDetailBody({
   const handleShareToggle = async () => {
     const newValue = !isShared;
     setIsSavingShare(true);
-    try {
-      await api.patch(`/api/v1/items/${item.id}`, { shared: newValue });
-      setIsShared(newValue);
-      posthog.capture("item_share_toggled", {
-        item_id: item.id,
-        shared: newValue,
-      });
-      toast.success(newValue ? "Sharing enabled" : "Sharing stopped");
-    } catch (error) {
-      log.error({ error }, "Share toggle error");
-      toast.error("Failed to update sharing");
-    } finally {
-      setIsSavingShare(false);
-    }
+    if (await actions.setShared(newValue)) setIsShared(newValue);
+    setIsSavingShare(false);
   };
 
   const handleSharedHighlightsToggle = async () => {
@@ -1911,55 +1859,9 @@ export function ItemDetailBody({
   };
 
   const handleDownload = async () => {
-    // A PDF document downloads its original PDF, not page 1's image
-    const downloadKey = item.sourceFileKey ?? item.fileKey;
-    if (!downloadKey) {
-      toast.error("No file available to download");
-      return;
-    }
-
     setIsDownloading(true);
-    try {
-      // Created on use, so the sidebar renders without Supabase configured
-      // (Storybook); the browser client is a singleton anyway
-      const { data, error: downloadError } = await createClient()
-        .storage.from("items")
-        .download(downloadKey);
-
-      if (downloadError || !data) {
-        toast.error(downloadError?.message || "Failed to download file");
-        return;
-      }
-
-      // Create a download link and trigger it
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = downloadFileName({
-        name,
-        originalName: item.meta?.originalName,
-        isPdf: !!item.sourceFileKey,
-      });
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      // Track item download event
-      posthog.capture("item_downloaded", {
-        item_id: item.id,
-        item_kind: item.kind,
-        is_pdf: !!item.sourceFileKey,
-      });
-
-      toast.success("Download started");
-    } catch (error) {
-      log.error({ error }, "Download error");
-      posthog.captureException(error);
-      toast.error("Failed to download file");
-    } finally {
-      setIsDownloading(false);
-    }
+    await actions.download(name);
+    setIsDownloading(false);
   };
 
   const handleAddLink = async () => {
@@ -2016,37 +1918,9 @@ export function ItemDetailBody({
 
   const handleRetry = async () => {
     setIsRetrying(true);
-    try {
-      const response = await api.post<{ processingStatus: ProcessingStatus }>(
-        `/api/v1/items/${item.id}/retry`,
-      );
-      setCurrentProcessingStatus(response.processingStatus);
-      void refreshCachedItems([item.id]);
-
-      // Track retry event
-      posthog.capture("item_retry", {
-        item_id: item.id,
-        item_kind: item.kind,
-        source_type: item.sourceType,
-      });
-
-      // Completed means nothing will rerun (e.g. no background processing)
-      toast.success(
-        response.processingStatus === "completed"
-          ? "Item ready"
-          : "Retrying analysis...",
-      );
-    } catch (error) {
-      log.error({ error }, "Retry error");
-      posthog.captureException(error);
-      toast.error(
-        isDailyLimitError(error)
-          ? DAILY_LIMIT_REACHED_MESSAGE
-          : "Failed to retry analysis",
-      );
-    } finally {
-      setIsRetrying(false);
-    }
+    const status = await actions.reanalyse();
+    if (status) setCurrentProcessingStatus(status);
+    setIsRetrying(false);
   };
 
   return (

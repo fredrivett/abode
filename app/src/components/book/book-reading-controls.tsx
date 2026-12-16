@@ -38,6 +38,7 @@ import { useReplaceCachedItem } from "@/lib/api-hooks";
 import { type BookReview, toBookReview } from "@/lib/books/review";
 import {
   BOOK_READING_STATUS_LABELS,
+  BOOK_READING_STATUS_ORDER,
   MAX_BOOK_REVIEW_LENGTH,
   NOT_TRACKED_LABEL,
 } from "@/lib/items/book-reading-status";
@@ -60,13 +61,6 @@ const PRECISION_OPTIONS: { value: DatePrecisionValue; label: string }[] = [
   { value: "day", label: "Day" },
   { value: "month", label: "Month" },
   { value: "year", label: "Year" },
-];
-
-const STATUS_ORDER: BookReadingStatus[] = [
-  "want_to_read",
-  "reading",
-  "read",
-  "dnf",
 ];
 
 type ReadingState = Pick<
@@ -373,7 +367,7 @@ export function BookReadingControls({
             value={status ?? ""}
             onValueChange={(v) => setStatus(v as BookReadingStatus)}
           >
-            {STATUS_ORDER.map((s) => (
+            {BOOK_READING_STATUS_ORDER.map((s) => (
               <DropdownMenuRadioItem key={s} value={s}>
                 <BookReadingStatusIcon status={s} />
                 {BOOK_READING_STATUS_LABELS[s]}
