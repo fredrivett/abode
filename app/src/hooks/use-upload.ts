@@ -14,6 +14,7 @@ import { useRevealCreatedItem } from "@/lib/api-hooks";
 import { getImagePreview } from "@/lib/image-preview";
 import {
   openSavedItem,
+  savedItemToastId,
   viewSavedItemAction,
 } from "@/lib/items/view-saved-item";
 import { createLogger } from "@/lib/logger.client";
@@ -139,7 +140,10 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
           created.processingStatus === "completed"
             ? "URL saved"
             : "URL added — processing in background",
-          { action: viewSavedItemAction(created.id) },
+          {
+            id: savedItemToastId(created.id),
+            action: viewSavedItemAction(created.id),
+          },
         );
         useMilestoneStore.getState().markComplete("save_first_url");
         if (isOnDashboard) {
@@ -276,10 +280,14 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
             created.processingStatus === "completed"
               ? "PDF added"
               : "PDF added — reading its pages",
-            { action: viewSavedItemAction(created.id) },
+            {
+              id: savedItemToastId(created.id),
+              action: viewSavedItemAction(created.id),
+            },
           );
         } else {
           toast.success("Upload complete", {
+            id: savedItemToastId(created.id),
             action: viewSavedItemAction(created.id),
           });
           useMilestoneStore.getState().markComplete("upload_first_image");

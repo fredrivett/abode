@@ -2,14 +2,17 @@ import {
   type InfiniteData,
   QueryClient,
   QueryClientProvider,
+  useInfiniteQuery,
 } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import posthog from "posthog-js";
 import { createElement, type ReactNode } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api-client";
 import {
   CREATED_ITEM_RETRY_DELAYS_MS,
+  HOME_FEED_QUERY_KEY,
   ITEMS_QUERY_KEY,
   useItemsInfinite,
   useOnReplacedCachedItem,
@@ -25,6 +28,7 @@ import type { Item } from "./types/item";
 
 vi.mock("posthog-js", () => ({ default: { captureException: vi.fn() } }));
 vi.mock("./api-client", () => ({ api: { get: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 function makeItem(id: string, title: string): Item {
   return { id, title } as unknown as Item;
@@ -87,8 +91,17 @@ describe("useRevealCreatedItem", () => {
     total: ids.length,
   });
 
-  // The dashboard's full list, mounted, plus the reveal callback
-  function setup({ showList = true }: { showList?: boolean } = {}) {
+  // The dashboard's full list, mounted, plus the reveal callback. `search`
+  // mounts a search query whose results list those ids
+  function setup({
+    showList = true,
+    hiddenKinds,
+    search,
+  }: {
+    showList?: boolean;
+    hiddenKinds?: string[];
+    search?: string[];
+  } = {}) {
     const client = new QueryClient({
       // Fresh initial data: no mount fetch, so every api.get is a reveal attempt
       defaultOptions: {
@@ -97,11 +110,26 @@ describe("useRevealCreatedItem", () => {
     });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
-    const withList = () => {
-      useItemsInfinite(page("old"));
+    if (hiddenKinds) client.setQueryData(HOME_FEED_QUERY_KEY, { hiddenKinds });
+    const searchQuery = vi.fn(async () => ({
+      items: (search ?? []).map((id) => makeItem(id, id)),
+      total: search?.length ?? 0,
+    }));
+    const useRevealUnderSearch = () => {
+      useInfiniteQuery({
+        queryKey: ["items", "search", "test"],
+        queryFn: searchQuery,
+        initialPageParam: null,
+        getNextPageParam: () => undefined,
+        enabled: search !== undefined,
+      });
       return useRevealCreatedItem();
     };
-    const { result } = renderHook(showList ? withList : useRevealCreatedItem, {
+    const withList = () => {
+      useItemsInfinite(page("old"));
+      return useRevealUnderSearch();
+    };
+    const { result } = renderHook(showList ? withList : useRevealUnderSearch, {
       wrapper,
     });
     const listedIds = () =>
@@ -188,6 +216,59 @@ describe("useRevealCreatedItem", () => {
     expect(api.get).toHaveBeenCalledTimes(2);
     expect(listedIds()).toEqual(["new", "old"]);
     expect(posthog.captureException).not.toHaveBeenCalled();
+  });
+
+  it("leaves a hidden kind out of the home list and says so in its toast", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: "document" }],
+    });
+    const { result, listedIds } = setup({ hiddenKinds: ["document"] });
+
+    await reveal(() => result.current("new"));
+
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(listedIds()).toEqual(["old"]);
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith(
+      "Saved, hidden from home",
+      expect.objectContaining({ id: "saved-item-new" }),
+    );
+    expect(posthog.captureException).not.toHaveBeenCalled();
+  });
+
+  it("adds a kind that isn't hidden as usual", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: "image" }],
+    });
+    const { result, listedIds } = setup({ hiddenKinds: ["document"] });
+
+    await reveal(() => result.current("new"));
+
+    expect(listedIds()).toEqual(["new", "old"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("says when the search on screen leaves the new item out", async () => {
+    window.history.replaceState(null, "", "/dashboard?type=image");
+    vi.mocked(api.get).mockResolvedValue({ items: [makeItem("new", "new")] });
+    const { result } = setup({ search: ["other"] });
+
+    await reveal(() => result.current("new"));
+
+    expect(toast.success).toHaveBeenCalledWith(
+      "Saved, not in this search",
+      expect.objectContaining({ id: "saved-item-new" }),
+    );
+  });
+
+  it("stays quiet when the search on screen lists the new item", async () => {
+    window.history.replaceState(null, "", "/dashboard?type=image");
+    vi.mocked(api.get).mockResolvedValue({ items: [makeItem("new", "new")] });
+    const { result } = setup({ search: ["new", "other"] });
+
+    await reveal(() => result.current("new"));
+
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("reports an item that never shows up", async () => {
@@ -318,6 +399,26 @@ describe("item cache helpers", () => {
     room.unmount();
     act(() => hooks.current.replace(item("z", "Again")));
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops an item classified as a kind home hides from the full list only", () => {
+    const { client, hooks, list, search } = setup();
+    client.setQueryData(HOME_FEED_QUERY_KEY, { hiddenKinds: ["document"] });
+
+    act(() =>
+      hooks.current.replace({
+        ...item("b", "Scan", "2026-01-02T00:00:00Z"),
+        kind: "document",
+      }),
+    );
+
+    expect(list()?.pages.map((p) => p.items.map((i) => i.id))).toEqual([
+      ["a"],
+      ["c"],
+    ]);
+    expect(list()?.pages[0].total).toBe(9);
+    // The search on screen still matches it
+    expect(search()?.items[0]).toMatchObject({ id: "b", title: "Scan" });
   });
 
   it("keeps a cached copy written after the one arriving", () => {
