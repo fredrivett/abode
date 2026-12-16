@@ -1,9 +1,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AbodeLogo } from "@/components/abode-logo";
+import { cn } from "@/lib/utils";
 
 // The header's layout, shared by the header and its loading skeleton so the
 // skeleton can't drift from what replaces it
+
+// From lg the logo, search and actions share one row; the logo and actions take
+// the search field's height (md:text-lg line + py-1 + 2px underline) so all
+// three centre on the same line instead of the search sitting 3px low
+const ROW_HEIGHT = "h-8 lg:h-[38px]";
 
 export function HeaderBar({ children }: { children: ReactNode }) {
   return (
@@ -22,7 +28,9 @@ export function HeaderLogo({
   children?: ReactNode;
 }) {
   return (
-    <div className="relative order-1 flex h-8 shrink-0 items-center">
+    <div
+      className={cn("relative order-1 flex shrink-0 items-center", ROW_HEIGHT)}
+    >
       <h1>
         <Link
           href={href}
@@ -39,7 +47,12 @@ export function HeaderLogo({
 
 export function HeaderActions({ children }: { children: ReactNode }) {
   return (
-    <div className="order-2 xs:order-3 ml-auto flex h-8 shrink-0 items-center gap-2">
+    <div
+      className={cn(
+        "order-2 xs:order-3 ml-auto flex shrink-0 items-center gap-2",
+        ROW_HEIGHT,
+      )}
+    >
       {children}
     </div>
   );

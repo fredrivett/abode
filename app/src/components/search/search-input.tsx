@@ -2,6 +2,7 @@
 
 import { Filter as FilterIcon, RefreshCw } from "lucide-react";
 import posthog from "posthog-js";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,8 @@ type SearchInputProps = {
   disabled?: boolean;
   /** When true, registers cmd+shift+k to focus this input and shows the shortcut hint. */
   focusShortcut?: boolean;
+  /** Controls shown inside the field, on its underline, before the shortcut hint. */
+  trailing?: ReactNode;
 };
 
 export function SearchInput({
@@ -50,6 +53,7 @@ export function SearchInput({
   className,
   disabled = false,
   focusShortcut = false,
+  trailing,
 }: SearchInputProps) {
   const modifierKeySymbol = useModifierKeySymbol();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -380,14 +384,24 @@ export function SearchInput({
     <div ref={containerRef} className={cn("relative", className)}>
       <div className="flex flex-wrap items-center gap-2">
         {/* Filter chips */}
+        {/* md:py-1 centres the first line of chips on the 38px field line, so
+            it stays level with the logo, actions and Clear when chips wrap */}
         <FilterChips
           filters={value.filters}
           onRemove={disabled ? undefined : handleRemoveFilter}
+          className="md:py-1"
         />
 
         {/* Input + filter button wrapper - stays together when wrapping */}
         <div className="flex min-w-52 flex-1 items-center gap-2">
-          <div className="relative flex flex-1 items-center">
+          {/* The underline wraps the input and its trailing controls, so they
+              read as part of the field */}
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2 border-b-2 focus-within:border-foreground/30",
+              disabled && "opacity-50",
+            )}
+          >
             <input
               ref={inputRef}
               type="text"
@@ -400,20 +414,18 @@ export function SearchInput({
               placeholder={placeholder}
               aria-label="Search"
               className={cn(
-                "w-full rounded-none border-0 border-b-2 bg-transparent px-0 py-1 font-serif shadow-none placeholder:italic placeholder:opacity-60 focus-visible:border-foreground/30 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 md:text-lg dark:bg-transparent",
-                disabled && "cursor-not-allowed opacity-50",
-                focusShortcut && "pr-16",
+                "w-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-1 font-serif shadow-none placeholder:italic placeholder:opacity-60 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 md:text-lg dark:bg-transparent",
+                disabled && "cursor-not-allowed",
               )}
             />
+            {trailing}
             {/* Keyboard shortcut hint (shown when not focused, hidden on mobile) */}
             {focusShortcut && !isFocused && (
-              <div className="pointer-events-none absolute right-0 flex">
-                <KbdGroup className="hidden md:inline-flex">
-                  <Kbd>{modifierKeySymbol}</Kbd>
-                  <Kbd>⇧</Kbd>
-                  <Kbd>K</Kbd>
-                </KbdGroup>
-              </div>
+              <KbdGroup className="pointer-events-none hidden shrink-0 md:inline-flex">
+                <Kbd>{modifierKeySymbol}</Kbd>
+                <Kbd>⇧</Kbd>
+                <Kbd>K</Kbd>
+              </KbdGroup>
             )}
           </div>
 

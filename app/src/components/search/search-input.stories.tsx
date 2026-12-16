@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs";
+import { EyeOff } from "lucide-react";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { FiltersResponse } from "@/lib/search/api";
@@ -108,6 +109,28 @@ export const AmbiguousMatch: Story = {
       // the applied chip is the tag (its screen-reader label), not the colour
       expect(canvas.getByText("Tag:")).toBeInTheDocument();
     });
+  },
+};
+
+// Trailing controls and the shortcut hint sit inside the field, on its underline
+export const WithTrailing: Story = {
+  render: () => {
+    const [state, setState] = useState<SearchState>({ query: "", filters: [] });
+    return (
+      <div className="w-[36rem] max-w-full">
+        <SearchInput
+          value={state}
+          onChange={setState}
+          placeholder="Find..."
+          focusShortcut
+          trailing={
+            <span className="flex items-center gap-1 text-muted-foreground text-xs">
+              <EyeOff className="size-3.5" />8
+            </span>
+          }
+        />
+      </div>
+    );
   },
 };
 
