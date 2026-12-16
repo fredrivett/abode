@@ -382,6 +382,11 @@ describe("abode_app row level security", () => {
         where: { id: ids.ownerId },
         data: { bio: "hello" },
       });
+      // Settings → Home feed saves as the viewer too
+      await owner.user.update({
+        where: { id: ids.ownerId },
+        data: { homeHiddenKinds: ["document"] },
+      });
       for (const data of [
         { isAdmin: true },
         { storageUsedBytes: BigInt(0) },

@@ -719,6 +719,13 @@ const CASES: Case[] = [
     name: "complete onboarding",
     body: () => ({ completed: true }),
   },
+  { route: "v1/user/home-feed", method: "GET", name: "read home feed rules" },
+  {
+    route: "v1/user/home-feed",
+    method: "PATCH",
+    name: "change home feed rules",
+    body: () => ({ hiddenKinds: ["document"] }),
+  },
   { route: "v1/user/profile", method: "GET", name: "read the profile" },
   {
     route: "v1/user/profile",
