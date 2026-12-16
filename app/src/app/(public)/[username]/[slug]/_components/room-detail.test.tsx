@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Room, RoomItem } from "@/lib/types/room";
 
@@ -83,6 +85,15 @@ const room: Room = {
 const roomItem = (id: string, title: string): RoomItem =>
   ({ id, title, meta: {} }) as unknown as RoomItem;
 
+// The room renames items in the query cache too, as the app's provider allows
+// One client per mount, so a rerender keeps its cache
+function QueryWrapper({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
 function renderRoom(roomOverrides: Partial<Room> = {}) {
   return render(
     <RoomDetail
@@ -91,6 +102,7 @@ function renderRoom(roomOverrides: Partial<Room> = {}) {
       initialCursor={null}
       initialHasMore={false}
     />,
+    { wrapper: QueryWrapper },
   );
 }
 
@@ -186,7 +198,9 @@ describe("RoomDetail", () => {
       initialCursor: null,
       initialHasMore: false,
     };
-    const { rerender } = render(<RoomDetail {...props} />);
+    const { rerender } = render(<RoomDetail {...props} />, {
+      wrapper: QueryWrapper,
+    });
 
     const input = screen.getByDisplayValue("My Room");
     fireEvent.focus(input);
@@ -228,7 +242,9 @@ describe("RoomDetail", () => {
       initialCursor: "cursor-a",
       initialHasMore: true,
     };
-    const { rerender } = render(<RoomDetail {...props} />);
+    const { rerender } = render(<RoomDetail {...props} />, {
+      wrapper: QueryWrapper,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     rerender(

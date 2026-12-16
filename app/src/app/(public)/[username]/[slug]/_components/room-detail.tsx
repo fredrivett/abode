@@ -57,7 +57,11 @@ import { Input } from "@/components/ui/input";
 import { IsLoading } from "@/components/ui/is-loading";
 import { ProfileTag } from "@/components/user/profile-tag";
 import { useGridDensity } from "@/hooks/use-grid-density";
-import { isNewer, useOnReplacedCachedItem } from "@/lib/api-hooks";
+import {
+  isNewer,
+  useOnReplacedCachedItem,
+  useUpdateCachedItemTitle,
+} from "@/lib/api-hooks";
 import { useCardFrame } from "@/lib/items/use-card-frame";
 import type { Item } from "@/lib/types/item";
 import type { Room, RoomItem } from "@/lib/types/room";
@@ -291,11 +295,14 @@ export function RoomDetail({
 
   // The room's items live in local state (not a React Query cache), so the
   // detail dialog's rename/delete have to reach them here to keep the grid in
-  // sync — no invalidation would.
+  // sync — no invalidation would. The owner's dialog shows the cached full
+  // item, so the rename goes there too, or a reopen shows the old title.
+  const updateCachedTitle = useUpdateCachedItemTitle();
   const patchRoomItemTitle = (itemId: string, title: string) => {
     setItems((prev) =>
       prev.map((i) => (i.id === itemId ? { ...i, title } : i)),
     );
+    updateCachedTitle(itemId, title);
   };
   // Edits saved from the dialog (read toggle, reading status, retry) arrive as
   // the updated item; skip a copy older than the room's (an out-of-order save),
@@ -629,6 +636,7 @@ export function RoomDetail({
         <CentralItemDialog
           items={items}
           canEdit={isOwner}
+          partialListItems
           onItemRenamed={patchRoomItemTitle}
           onItemDeleted={removeRoomItem}
         />

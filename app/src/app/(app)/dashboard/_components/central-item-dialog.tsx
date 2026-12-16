@@ -12,7 +12,7 @@ import { useItem } from "@/lib/items/use-item";
 import type { Item } from "@/lib/types/item";
 import { formatBytes, getFileSizeFromMeta } from "@/lib/utils";
 import { ItemDetailBody, ItemDialogFrame } from "../item-card";
-import { useItemDialog } from "../item-dialog-context";
+import { type OpenItemSeed, useItemDialog } from "../item-dialog-context";
 import { useNoteDraft } from "../note-draft-context";
 import { ItemDialogSkeletonBody } from "./item-dialog-skeleton";
 import { NoteDraftDialogBody } from "./note-draft-dialog-body";
@@ -45,6 +45,7 @@ export function CentralItemDialog({
   items,
   initialItem,
   canEdit,
+  partialListItems = false,
   onItemRenamed,
   onItemDeleted,
 }: {
@@ -54,6 +55,10 @@ export function CentralItemDialog({
   initialItem?: Item | null;
   /** Whether the viewer can edit — false in a room viewed by a non-owner. */
   canEdit: boolean;
+  /** The list holds public copies without the owner's private fields (a
+   *  room's items have no notes, sharing, privacy, rooms or links), so an
+   *  owner's dialog loads the full item instead of showing the list's copy. */
+  partialListItems?: boolean;
   /** Propagate a rename to whichever list holds the item (React Query caches,
    *  search-results state, or a room's local items) so the card updates. */
   onItemRenamed: (itemId: string, title: string) => void;
@@ -66,7 +71,7 @@ export function CentralItemDialog({
   // Null outside the dashboard (rooms), where there's no composer draft
   const noteDraft = useNoteDraft();
   const openItemId = itemDialog?.openItemId ?? null;
-  const seed = itemDialog?.openItemSeed ?? null;
+  const openItemSeed = itemDialog?.openItemSeed ?? null;
 
   // Resolve the open item: from the loaded list, the SSR deep-link item, or —
   // for an item outside all of those (a "similar images" click to a filtered-
@@ -79,7 +84,12 @@ export function CentralItemDialog({
   // The by-id endpoint is owner-scoped, so only the owner can resolve an item
   // that isn't already in the list; a non-owner's off-grid open (e.g. a
   // deep-linked room item beyond page one) can't be fetched, so don't try.
-  const needsFetch = openItemId !== null && !inList && !fromInitial && canEdit;
+  // An owner never edits a partial copy: its empty notes would save over theirs
+  const listIsPartial = partialListItems && canEdit;
+  const needsFetch =
+    openItemId !== null &&
+    canEdit &&
+    (listIsPartial || (!inList && !fromInitial));
   const { data: fetched, isError } = useItem(openItemId, needsFetch);
   // An edit can drop the open item out of the list mid-dialog (marking a book
   // read under a `@status:reading` search). Keep showing the last copy while
@@ -88,11 +98,22 @@ export function CentralItemDialog({
   const lastResolved =
     lastResolvedRef.current?.id === openItemId ? lastResolvedRef.current : null;
   const resolved =
-    inList ??
-    fromInitial ??
+    (listIsPartial ? null : (inList ?? fromInitial)) ??
     (fetched && fetched.id === openItemId ? fetched : null) ??
     lastResolved;
   lastResolvedRef.current = resolved;
+  // While a partial list's item loads, its card's image and title stand in
+  const seed: OpenItemSeed | null =
+    openItemSeed ??
+    (listIsPartial && inList
+      ? {
+          id: inList.id,
+          imageFileKey: detailImageFileKey(inList),
+          title: getItemDisplayName(inList),
+          kind: inList.kind,
+          blurDataUrl: inList.blurDataUrl,
+        }
+      : null);
 
   // The by-id fetch failed (deleted item, network, or not the viewer's to see)
   // — close rather than sit on the loading skeleton forever.
