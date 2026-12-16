@@ -359,6 +359,18 @@ describe("useNoteIfHiddenFromHome", () => {
     );
   });
 
+  it("leaves a save of a kind home still shows as it is", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: "image" }],
+    });
+    const note = setup(["document"]);
+
+    await act(() => note.current("new"));
+
+    expect(api.get).toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("leaves a link with no kind yet as it is", async () => {
     vi.mocked(api.get).mockResolvedValue({
       items: [{ ...makeItem("new", "new"), kind: null }],
