@@ -3,6 +3,7 @@ import { APP_NAME } from "@/lib/app";
 import { requireCompletedSignup } from "@/lib/auth/require-completed-signup";
 import db from "@/lib/db";
 import { decodeHtmlEntities } from "@/lib/html-metadata";
+import { getHomeHiddenKinds, homeFeedWhere } from "@/lib/items/home-feed";
 import { getItemDisplayName } from "@/lib/items/item-display-name";
 import { getNoteDraft } from "@/lib/items/note-draft";
 import {
@@ -90,15 +91,19 @@ export default async function DashboardPage({
 
   // Fetch only first page + 1 to check if there are more
   const fetchLimit = DEFAULT_PAGE_SIZE + 1;
+  const homeWhere = {
+    userId: user.id,
+    ...homeFeedWhere(await getHomeHiddenKinds(user.id)),
+  };
 
   const [rawItems, total, initialNoteDraft, openItemRaw] = await Promise.all([
     db.item.findMany({
-      where: { userId: user.id },
+      where: homeWhere,
       orderBy: ITEM_TIMELINE_ORDER_BY,
       take: fetchLimit,
       select: itemSelect,
     }),
-    db.item.count({ where: { userId: user.id } }),
+    db.item.count({ where: homeWhere }),
     getNoteDraft(user.id),
     // Fetch the deep-linked/refreshed open item so its dialog reopens even
     // when it isn't on the first page of the grid

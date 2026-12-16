@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   getUser: vi.fn(),
   findMany: vi.fn(),
   count: vi.fn(),
+  findUser: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -19,7 +20,10 @@ vi.mock("@/lib/auth/authenticate-request", () => ({
   },
 }));
 vi.mock("@/lib/db", () => ({
-  default: { item: { findMany: m.findMany, count: m.count } },
+  default: {
+    item: { findMany: m.findMany, count: m.count },
+    user: { findUnique: m.findUser },
+  },
 }));
 vi.mock("@/lib/items/query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/items/query")>()),
@@ -76,5 +80,36 @@ describe("GET /api/v1/items?ids=", () => {
 
     expect(response.status).toBe(400);
     expect(m.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/items (home grid)", () => {
+  it("leaves out the kinds hidden from home, but keeps items with no kind yet", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: ["document"] });
+    m.findMany.mockResolvedValue([{ id: uuid(1) }]);
+    m.count.mockResolvedValue(1);
+
+    const response = await call("limit=20");
+
+    expect(response.status).toBe(200);
+    const where = {
+      userId: USER,
+      OR: [{ kind: null }, { kind: { notIn: ["document"] } }],
+    };
+    expect(m.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+    // The count matches the grid, so "Showing all N items" stays honest
+    expect(m.count).toHaveBeenCalledWith({ where });
+  });
+
+  it("filters nothing when no kinds are hidden", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: [] });
+    m.findMany.mockResolvedValue([]);
+    m.count.mockResolvedValue(0);
+
+    await call("limit=20");
+
+    expect(m.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: USER } }),
+    );
   });
 });
