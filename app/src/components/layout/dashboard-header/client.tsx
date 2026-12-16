@@ -102,11 +102,17 @@ function HeaderSearchSection() {
           filterOptions={filterOptions}
           placeholder="Find..."
           focusShortcut
+          trailing={
+            !hasSearch &&
+            homeFeed && (
+              <HomeHiddenControl
+                settings={homeFeed}
+                onSearch={setSearchState}
+              />
+            )
+          }
         />
       </div>
-      {!hasSearch && homeFeed && (
-        <HomeHiddenControl settings={homeFeed} onSearch={setSearchState} />
-      )}
       {searchState.filters.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1 self-end lg:gap-2 lg:self-auto">
           <Button
