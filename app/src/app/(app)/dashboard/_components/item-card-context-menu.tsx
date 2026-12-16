@@ -380,12 +380,13 @@ function ShowKindOnHomeItem({ kind }: { kind: ItemKind }) {
       action: {
         label: "Undo",
         // Read the rules again, so changes made while the toast was up stay
+        // (none after a sign-out cleared the cache, so there's nothing to undo)
         onClick: () => {
           const current =
-            queryClient.getQueryData<HomeFeedSettings>(HOME_FEED_QUERY_KEY)
-              ?.hiddenKinds ?? [];
+            queryClient.getQueryData<HomeFeedSettings>(HOME_FEED_QUERY_KEY);
+          if (!current) return;
           setHiddenKinds({
-            hiddenKinds: current.filter((k) => k !== kind),
+            hiddenKinds: current.hiddenKinds.filter((k) => k !== kind),
             source: "item_menu",
           });
         },
