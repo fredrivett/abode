@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   getUser: vi.fn(),
   findMany: vi.fn(),
   count: vi.fn(),
+  findUser: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -19,7 +20,10 @@ vi.mock("@/lib/auth/authenticate-request", () => ({
   },
 }));
 vi.mock("@/lib/db", () => ({
-  default: { item: { findMany: m.findMany, count: m.count } },
+  default: {
+    item: { findMany: m.findMany, count: m.count },
+    user: { findUnique: m.findUser },
+  },
 }));
 vi.mock("@/lib/items/query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/items/query")>()),
@@ -31,6 +35,7 @@ vi.mock("@/lib/logger.server", () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
 }));
 
+import { encodeCursor } from "@/lib/pagination";
 import { GET } from "./route";
 
 const USER = "user-1";
@@ -76,5 +81,57 @@ describe("GET /api/v1/items?ids=", () => {
 
     expect(response.status).toBe(400);
     expect(m.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/items (home grid)", () => {
+  it("leaves out the kinds hidden from home, but keeps items with no kind yet", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: ["document"] });
+    m.findMany.mockResolvedValue([{ id: uuid(1) }]);
+    m.count.mockResolvedValue(1);
+
+    const response = await call("limit=20");
+
+    expect(response.status).toBe(200);
+    const where = {
+      userId: USER,
+      OR: [{ kind: null }, { kind: { notIn: ["document"] } }],
+    };
+    expect(m.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+    // The count matches the grid, so "Showing all N items" stays honest
+    expect(m.count).toHaveBeenCalledWith({ where });
+  });
+
+  it("keeps hidden kinds out of later pages too", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: ["document"] });
+    m.findMany.mockResolvedValue([]);
+    const cursor = encodeCursor({
+      addedAt: "2026-01-01T00:00:00.000Z",
+      id: uuid(9),
+    });
+
+    await call(`limit=20&cursor=${encodeURIComponent(cursor)}`);
+
+    // Both the home filter and the cursor are an OR; a spread would drop one
+    const { where } = m.findMany.mock.calls[0][0];
+    expect(where.AND).toEqual([
+      {
+        userId: USER,
+        OR: [{ kind: null }, { kind: { notIn: ["document"] } }],
+      },
+      expect.objectContaining({ OR: expect.any(Array) }),
+    ]);
+  });
+
+  it("filters nothing when no kinds are hidden", async () => {
+    m.findUser.mockResolvedValue({ homeHiddenKinds: [] });
+    m.findMany.mockResolvedValue([]);
+    m.count.mockResolvedValue(0);
+
+    await call("limit=20");
+
+    expect(m.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: USER } }),
+    );
   });
 });

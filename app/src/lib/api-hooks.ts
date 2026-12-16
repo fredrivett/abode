@@ -14,14 +14,17 @@ import {
 } from "@tanstack/react-query";
 import posthog from "posthog-js";
 import { useCallback, useEffect } from "react";
+import { toast } from "sonner";
 import type { SimilarImagesResponse } from "@/app/api/v1/items/[id]/similar/route";
 import { api } from "./api-client";
 import { itemQueryKey } from "./items/use-item";
+import { savedItemToastId, viewSavedItemAction } from "./items/view-saved-item";
 import {
   chunk,
   DEFAULT_PAGE_SIZE,
   MAX_ITEM_IDS_PER_REQUEST,
 } from "./pagination";
+import type { SearchResponse } from "./search/api";
 import { parseSearchParams } from "./search/types";
 import { hasSearchCriteria } from "./search/use-search-results";
 import type { Item, SearchItem } from "./types/item";
@@ -30,6 +33,8 @@ type ItemMeta = Prisma.JsonValue;
 
 // Query key constants for consistent invalidation
 export const ITEMS_QUERY_KEY = ["items"] as const;
+/** The user's home feed rules (see `useHomeFeed`) */
+export const HOME_FEED_QUERY_KEY = ["user", "home-feed"] as const;
 
 /**
  * Returns a stable callback that invalidates all items queries in the React Query cache.
@@ -42,6 +47,7 @@ export function useInvalidateItems() {
   // Fire-and-forget: callers never await the refetch
   return useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ITEMS_QUERY_KEY });
+    invalidateHomeFeed(queryClient);
   }, [queryClient]);
 }
 
@@ -113,14 +119,39 @@ function patchNowAndAfterFetches(queryClient: QueryClient, patch: () => void) {
   });
 }
 
+/** The kinds the home feed hides, as loaded by `useHomeFeed` */
+function homeHiddenKinds(queryClient: QueryClient): ItemKind[] {
+  return (
+    queryClient.getQueryData<{ hiddenKinds: ItemKind[] }>(HOME_FEED_QUERY_KEY)
+      ?.hiddenKinds ?? []
+  );
+}
+
+/** Its hidden-items count changes whenever items are added, removed or classified */
+function invalidateHomeFeed(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: HOME_FEED_QUERY_KEY });
+}
+
 type ReplacedItemListener = (item: Item) => void;
 const replacedItemListeners = new Set<ReplacedItemListener>();
 
 function replaceCachedItem(queryClient: QueryClient, item: Item) {
+  // Reassigned from a hidden kind to a shown one: the home list dropped it, so
+  // only a refetch puts it back in its place
+  const hiddenKinds = homeHiddenKinds(queryClient);
+  const before = queryClient.getQueryData<Item>(itemQueryKey(item.id))?.kind;
   patchNowAndAfterFetches(queryClient, () =>
     writeCachedItem(queryClient, item),
   );
   for (const listener of replacedItemListeners) listener(item);
+  // After the patch, whose write would otherwise mark the list fresh again
+  if (
+    before &&
+    hiddenKinds.includes(before) &&
+    !(item.kind && hiddenKinds.includes(item.kind))
+  ) {
+    void queryClient.invalidateQueries({ queryKey: ITEMS_QUERY_KEY });
+  }
 }
 
 function removeCachedItem(queryClient: QueryClient, itemId: string) {
@@ -130,10 +161,14 @@ function removeCachedItem(queryClient: QueryClient, itemId: string) {
 }
 
 function writeCachedItem(queryClient: QueryClient, item: Item) {
+  const hiddenKinds = homeHiddenKinds(queryClient);
   queryClient.setQueryData<CachedPages<Item>>(ITEMS_QUERY_KEY, (old) =>
-    patchPages(old, item.id, (cached) =>
-      isNewer(cached, item) ? cached : item,
-    ),
+    patchPages(old, item.id, (cached) => {
+      if (isNewer(cached, item)) return cached;
+      // Classified (or reassigned) as a kind the home feed hides: it leaves the
+      // full list, as it would on a reload. Search results keep it
+      return item.kind && hiddenKinds.includes(item.kind) ? null : item;
+    }),
   );
   // Search results keep their match reasons
   queryClient.setQueriesData<CachedPages<SearchItem>>(
@@ -217,7 +252,10 @@ export function useOnReplacedCachedItem(listener: ReplacedItemListener) {
 export function useRemoveCachedItem() {
   const queryClient = useQueryClient();
   return useCallback(
-    (itemId: string) => removeCachedItem(queryClient, itemId),
+    (itemId: string) => {
+      removeCachedItem(queryClient, itemId);
+      invalidateHomeFeed(queryClient);
+    },
     [queryClient],
   );
 }
@@ -247,6 +285,7 @@ export function useRefreshCachedItems() {
         }),
       );
       invalidateSearchResults(queryClient);
+      invalidateHomeFeed(queryClient);
       const ok = results.every(({ status }) => status === "fulfilled");
       if (!ok)
         void queryClient.invalidateQueries({ queryKey: ITEMS_QUERY_KEY });
@@ -260,42 +299,60 @@ export function useRefreshCachedItems() {
 export const CREATED_ITEM_RETRY_DELAYS_MS = [500, 1500, 4000];
 
 /**
- * Returns a stable callback for after creating an item: scrolls to the top of
- * the page (unless search results are showing), fetches the item and puts it
- * at the top of the loaded full list, then re-checks until it's still there,
- * so the grid can't silently miss it until a reload — the fetch can fail, or a
- * list refetch already in flight can land without it. If it never shows up,
- * reports it.
+ * Returns a stable callback for after creating an item. The item joins the
+ * grid only where it belongs: on the full list it goes first (scrolling there),
+ * unless the home feed hides its kind; under a search the refreshed results
+ * decide. After adding it, it re-checks until it's still there, so the grid
+ * can't silently miss it until a reload — the fetch can fail, or a list
+ * refetch already in flight can land without it. If it never shows up, reports
+ * it. When the item won't show in the view on screen, the save's toast (see
+ * `savedItemToastId`) says so.
  */
 export function useRevealCreatedItem() {
   const queryClient = useQueryClient();
   return useCallback(
     async (itemId: string): Promise<void> => {
-      // The new item goes first in the full list, so bring the top into view.
-      // Search results rank it elsewhere or leave it out, so keep the place there
-      const searchState = parseSearchParams(
-        new URLSearchParams(window.location.search),
+      const searching = hasSearchCriteria(
+        parseSearchParams(new URLSearchParams(window.location.search)),
       );
-      if (!hasSearchCriteria(searchState)) {
-        const reduceMotion = window.matchMedia?.(
-          "(prefers-reduced-motion: reduce)",
-        ).matches;
-        window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
-      }
+      // Unloaded rules aren't "nothing hidden": load them before filtering
+      const hiddenKinds =
+        (
+          await queryClient
+            .ensureQueryData<{ hiddenKinds: ItemKind[] }>({
+              queryKey: HOME_FEED_QUERY_KEY,
+              queryFn: () => api.get("/api/v1/user/home-feed"),
+            })
+            .catch(() => null)
+        )?.hiddenKinds ?? [];
       // No list loaded counts as listed: its first fetch includes the item
+      // (or leaves it out, when its kind is hidden from home)
       const isListed = () =>
         queryClient
           .getQueryData<InfiniteData<ItemsPageResponse>>(ITEMS_QUERY_KEY)
           ?.pages.some((page) => page.items.some(({ id }) => id === itemId)) ??
         true;
+      let hiddenKind: ItemKind | null = null;
       for (let attempt = 0; ; attempt++) {
-        if (isListed()) return;
+        if (hiddenKind || isListed()) break;
         const delay = CREATED_ITEM_RETRY_DELAYS_MS[attempt];
-        if (delay === undefined) break;
+        if (delay === undefined) {
+          posthog.captureException(
+            new Error("Created item missing from the items list"),
+            { itemId },
+          );
+          return;
+        }
         try {
           const {
             items: [item],
           } = await api.get<ItemsByIdResponse>(`/api/v1/items?ids=${itemId}`);
+          if (item?.kind && hiddenKinds.includes(item.kind)) {
+            // Saved, but the home list leaves it out like on any reload
+            hiddenKind = item.kind;
+            invalidateHomeFeed(queryClient);
+            break;
+          }
           if (item) {
             prependToList(queryClient, item);
             invalidateSearchResults(queryClient);
@@ -305,13 +362,63 @@ export function useRevealCreatedItem() {
         }
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
-      posthog.captureException(
-        new Error("Created item missing from the items list"),
-        { itemId },
-      );
+
+      if (searching) {
+        if ((await isInActiveSearch(queryClient, itemId)) === false) {
+          noteWhereSaved(itemId, "Not shown in these search results");
+        }
+        return;
+      }
+      if (hiddenKind) {
+        noteWhereSaved(itemId, "Hidden from home by your home feed settings");
+        return;
+      }
+      // The new item went first in the full list, so bring the top into view
+      const reduceMotion = window.matchMedia?.(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
     },
     [queryClient],
   );
+}
+
+/**
+ * Adds why the new item isn't on screen under its save toast, keeping that
+ * toast's own title ("URL added — processing in background" and the like)
+ */
+function noteWhereSaved(itemId: string, description: string) {
+  const id = savedItemToastId(itemId);
+  const saved = toast.getHistory().find((t) => t.id === id);
+  const title = saved && "title" in saved ? saved.title : undefined;
+  toast.success(typeof title === "function" ? title() : (title ?? "Saved"), {
+    id,
+    description,
+    action: viewSavedItemAction(itemId),
+  });
+}
+
+/**
+ * Whether the search on screen lists the item, once refetched: null when it
+ * can't tell (no search loaded, or more pages the item could rank onto)
+ */
+async function isInActiveSearch(
+  queryClient: QueryClient,
+  itemId: string,
+): Promise<boolean | null> {
+  await queryClient.refetchQueries({
+    queryKey: SEARCH_RESULTS_KEY,
+    type: "active",
+  });
+  const [query] = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: SEARCH_RESULTS_KEY, type: "active" });
+  const data = query?.state.data as InfiniteData<SearchResponse> | undefined;
+  if (!data) return null;
+  if (data.pages.some((page) => page.items.some(({ id }) => id === itemId))) {
+    return true;
+  }
+  return data.pages.at(-1)?.cursor ? null : false;
 }
 
 /** Puts a just-created item first in the full list (newest `addedAt` sorts first) */

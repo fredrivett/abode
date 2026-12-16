@@ -8,6 +8,7 @@ import { IsLoading } from "@/components/ui/is-loading";
 import { api } from "@/lib/api-client";
 import { useRevealCreatedItem } from "@/lib/api-hooks";
 import { getImagePreview } from "@/lib/image-preview";
+import { savedItemToastId } from "@/lib/items/view-saved-item";
 import { createLogger } from "@/lib/logger.client";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -135,7 +136,7 @@ export function UploadWidget() {
         source: "upload_widget",
       });
 
-      toast.success("Upload complete");
+      toast.success("Upload complete", { id: savedItemToastId(created.id) });
       resetFile();
       void revealCreatedItem(created.id);
     } catch (error) {

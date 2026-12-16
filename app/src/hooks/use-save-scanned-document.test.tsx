@@ -109,6 +109,7 @@ describe("useSaveScannedDocument", () => {
     expect(body.pages[0].fileKey).not.toBe(body.pages[0].originalFileKey);
     expect(body.pages[1].originalFileKey).toBe(body.pages[1].fileKey);
     expect(m.success).toHaveBeenCalledWith("Document saved (2 pages)", {
+      id: "saved-item-item-1",
       action: expect.objectContaining({ label: "View" }),
     });
     expect(m.reveal).toHaveBeenCalledWith("item-1");

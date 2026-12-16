@@ -173,6 +173,7 @@ describe("toExportProfile", () => {
     allowSearchIndexing: false,
     allowShareInvites: true,
     dismissedAutoRooms: [],
+    homeHiddenKinds: [],
   };
 
   it("points an uploaded avatar at its copy in the archive", () => {

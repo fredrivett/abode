@@ -50,6 +50,10 @@ model User {
   // Auto book shelves the user dismissed; ensureBookRooms skips these so they're never recreated
   dismissedAutoRooms RoomAutoKind[] @default([]) @map("dismissed_auto_rooms")
 
+  // Item kinds left off the unfiltered home grid (e.g. scanned documents);
+  // search and rooms still show them
+  homeHiddenKinds ItemKind[] @default([]) @map("home_hidden_kinds")
+
   // Relations
   referredBy  User?    @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
   referrals   User[]   @relation("Referrals")

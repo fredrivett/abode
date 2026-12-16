@@ -9,6 +9,7 @@ import { isKeyInUserFolder } from "@/lib/item-storage";
 import { isItemSource } from "@/lib/items/capture-source";
 import { deleteOwnedItem } from "@/lib/items/delete-item";
 import { enqueueImageAnalysis } from "@/lib/items/enqueue-image-analysis";
+import { getHomeHiddenKinds, homeFeedWhere } from "@/lib/items/home-feed";
 import {
   ITEM_TIMELINE_ORDER_BY,
   itemSelect,
@@ -84,11 +85,17 @@ async function handleGET(
     const cursorData = cursor ? decodeCursor(cursor) : null;
 
     // Build where clause - add cursor conditions if present
-    const baseWhere = { userId: user.id };
+    const baseWhere: Prisma.ItemWhereInput = {
+      userId: user.id,
+      ...homeFeedWhere(await getHomeHiddenKinds(user.id)),
+    };
     let whereClause: Prisma.ItemWhereInput;
 
     if (cursorData) {
-      whereClause = { ...baseWhere, ...itemTimelineCursorWhere(cursorData) };
+      // AND, not a spread: the cursor and the home feed filter are both an `OR`
+      whereClause = {
+        AND: [baseWhere, itemTimelineCursorWhere(cursorData)],
+      };
     } else {
       whereClause = baseWhere;
     }

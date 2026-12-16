@@ -19,7 +19,10 @@ import { api } from "@/lib/api-client";
 import { useRevealCreatedItem } from "@/lib/api-hooks";
 import { isBlankNote } from "@/lib/items/note-title";
 import { itemQueryKey } from "@/lib/items/use-item";
-import { viewSavedItemAction } from "@/lib/items/view-saved-item";
+import {
+  savedItemToastId,
+  viewSavedItemAction,
+} from "@/lib/items/view-saved-item";
 import { createLogger } from "@/lib/logger.client";
 import type { Item } from "@/lib/types/item";
 import { useMilestoneStore } from "@/stores/milestone-store";
@@ -254,10 +257,11 @@ export function NoteDraftProvider({
           // card picks up the emptied draft as the dialog leaves draft mode.
           queryClient.setQueryData(itemQueryKey(created.id), created);
           itemDialog.replaceOpenItem(created.id);
-          toast.success("Note saved");
+          toast.success("Note saved", { id: savedItemToastId(created.id) });
         } else {
           remount();
           toast.success("Note saved", {
+            id: savedItemToastId(created.id),
             action: viewSavedItemAction(created.id),
           });
         }

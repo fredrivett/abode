@@ -53,6 +53,14 @@ Prefix a filter with `-` to exclude items matching that filter.
 
 **Example:** `-@tag:private` excludes items tagged "private".
 
+## Hiding Types From Home
+
+To keep a type of item without seeing it on your home grid, like scanned documents, go to **Settings → Home feed** and click **Hide a type**. Hidden items stay saved: search and rooms still show them.
+
+While something is hidden and you aren't searching, an eye icon with a count sits at the right of the search bar. Click it, then **Show them** to search for the hidden items, or **Edit** to change what's hidden.
+
+When you save an item that won't show where you are, because home hides its type or your search doesn't match it, it's saved in the background and the confirmation says so. Click **View** to open it.
+
 ## Tips
 
 - Type `@` and start typing to filter the list of available filter types

@@ -33,8 +33,12 @@ vi.mock("@/lib/supabase/client", () => ({
 vi.mock("sonner", () => ({
   toast: { success: m.toastSuccess, error: m.toastError },
 }));
-// Every save toast offers to open the new item
-const viewAction = { action: expect.objectContaining({ label: "View" }) };
+// Every save toast offers to open the new item, and carries an id so the
+// reveal can re-word it when the item won't show in the grid
+const viewAction = expect.objectContaining({
+  id: "saved-item-item-1",
+  action: expect.objectContaining({ label: "View" }),
+});
 
 // jsdom can't decode images; the preview is best-effort anyway
 vi.mock("@/lib/image-preview", () => ({

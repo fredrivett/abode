@@ -1,6 +1,13 @@
 "use client";
 
-import { BookDown, FileArchive, Handshake, KeyRound, User } from "lucide-react";
+import {
+  BookDown,
+  EyeOff,
+  FileArchive,
+  Handshake,
+  KeyRound,
+  User,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -10,6 +17,11 @@ const navItems = [
     href: "/settings/account",
     label: "Account",
     icon: User,
+  },
+  {
+    href: "/settings/home-feed",
+    label: "Home feed",
+    icon: EyeOff,
   },
   {
     href: "/settings/tokens",

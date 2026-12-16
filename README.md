@@ -71,6 +71,7 @@ Tune the thresholds to your own economics via `PER_USER_DAILY_USD`, `PER_USER_MO
 - **PDF upload:** Upload, drop or paste a PDF (up to 15MB), or save a link to one, and it becomes a searchable document: pages are rendered for the document viewer (with [MuPDF](https://mupdf.com)), the original is kept for download, and each page's embedded text is used directly, so only scanned pages are OCR'd (up to 30 per document). Titled from its text like a scan.
 - **Gallery:** Dense masonry layout with hover actions, infinite scroll, and keyboard navigation. Right-click a card for its actions: open, add to a room, mark read, reading status, download, sharing and privacy, delete, plus an Admin group (inspect, copy ID, reanalyse) for admins.
 - **Search:** Full-text search across titles, descriptions, your notes and manual tags, note bodies, and OCR text, blended with pgvector semantic (text-embedding) search via reciprocal rank fusion. Notes are embedded for semantic search from their title, body and tags, and re-embedded when edited. Quote a phrase (`"like this"`) to only match items containing that exact text in their title, description, notes, note body, tags, OCR or scanned pages (not article content).
+- **Home feed:** Hide whole types of item (say, scanned documents) from the home grid in Settings → Home feed. They stay searchable and in rooms; an eye icon by the search bar counts them and shows them on demand, and a save that won't show in the current view says so in its toast.
 - **Rooms:** Manual collections and smart rooms (dynamic, filter-based), plus auto-generated book shelves (Want to read / Reading / Read) that appear once you have books and stay in sync as you update reading status.
 - **Books:** Track each book's reading status, start/finish dates (to the day, month or year), a half-star rating and a review, then share the review as its own page, with a share card of the cover, rating and the start of the review.
 - **MCP server:** Connect Claude, Cursor and other AI assistants to search and read your library (`/api/mcp`, read-only), with a personal access token that has read access. Assistants can also review your reading over a period: the highlights you made, the books you finished, started or made progress on, and the articles you read or made progress on.
@@ -108,6 +109,7 @@ More contributor detail — environment plumbing, port allocation, running Supab
 - Similar images (CLIP visual embeddings, mean-centered)
 - Location (auto + manual) + map thumbnails (Mapbox) — visitors to shared items and public rooms see only city, region and country, never the exact spot
 - Rooms (manual + smart collections)
+- Home feed: hide whole item types from the home grid (still searchable)
 - Public rooms, profiles + room embedding
 - Article highlighting (with per-highlight notes) + shareable highlight links with quote cards
 - Book reviews (status, read dates, half-star ratings) + shareable review pages with cover cards

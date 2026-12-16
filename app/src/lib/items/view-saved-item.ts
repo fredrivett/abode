@@ -15,6 +15,14 @@ export function openSavedItem(itemId: string) {
 }
 
 /**
+ * The id a save's success toast takes, so revealing the new item can re-word
+ * that toast (e.g. "hidden from home") instead of stacking a second one
+ */
+export function savedItemToastId(itemId: string) {
+  return `saved-item-${itemId}`;
+}
+
+/**
  * The "View" action for a save's success toast: opens the new item's dialog.
  * The item may be off screen or missing from the grid (search results rank it
  * elsewhere or leave it out), so this is the one way to it every save has.

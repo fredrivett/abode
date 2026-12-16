@@ -30,6 +30,8 @@ export const exportProfileSelect = {
   allowShareInvites: true,
   // Auto book shelves the user removed, so an import doesn't bring them back
   dismissedAutoRooms: true,
+  // Item kinds the user hid from their home grid
+  homeHiddenKinds: true,
 } satisfies Prisma.UserSelect;
 
 export const exportNoteDraftSelect = {
