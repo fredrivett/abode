@@ -5,7 +5,7 @@ import posthog from "posthog-js";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { ApiClientError, api, isDailyLimitError } from "@/lib/api-client";
-import { useRevealCreatedItem } from "@/lib/api-hooks";
+import { useNoteIfHiddenFromHome, useRevealCreatedItem } from "@/lib/api-hooks";
 import type { CreateDocumentBody } from "@/lib/documents/create-document-schema";
 import { getImagePreview } from "@/lib/image-preview";
 import {
@@ -46,6 +46,7 @@ async function coverBlur(page: FinishedScanPage): Promise<string | undefined> {
 export function useSaveScannedDocument() {
   const supabase = useMemo(() => createClient(), []);
   const revealCreatedItem = useRevealCreatedItem();
+  const noteIfHiddenFromHome = useNoteIfHiddenFromHome();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -132,6 +133,7 @@ export function useSaveScannedDocument() {
           void revealCreatedItem(created.id);
         } else {
           router.push("/dashboard");
+          void noteIfHiddenFromHome(created.id);
         }
         return true;
       } catch (error) {
@@ -152,6 +154,6 @@ export function useSaveScannedDocument() {
         return false;
       }
     },
-    [supabase, revealCreatedItem, router, pathname],
+    [supabase, revealCreatedItem, noteIfHiddenFromHome, router, pathname],
   );
 }

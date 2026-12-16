@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   toastError: vi.fn(),
   capture: vi.fn(),
   reveal: vi.fn(),
+  note: vi.fn(),
   markComplete: vi.fn(),
 }));
 
@@ -23,6 +24,7 @@ vi.mock("@/lib/api-client", () => ({
 }));
 vi.mock("@/lib/api-hooks", () => ({
   useRevealCreatedItem: () => m.reveal,
+  useNoteIfHiddenFromHome: () => m.note,
 }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({

@@ -10,7 +10,7 @@ import type {
   DuplicateLinkItem,
 } from "@/components/duplicate-link-dialog";
 import { api, isDailyLimitError } from "@/lib/api-client";
-import { useRevealCreatedItem } from "@/lib/api-hooks";
+import { useNoteIfHiddenFromHome, useRevealCreatedItem } from "@/lib/api-hooks";
 import { getImagePreview } from "@/lib/image-preview";
 import {
   openSavedItem,
@@ -83,6 +83,7 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
   const router = useRouter();
   const pathname = usePathname();
   const revealCreatedItem = useRevealCreatedItem();
+  const noteIfHiddenFromHome = useNoteIfHiddenFromHome();
   const [isUrlLoading, setIsUrlLoading] = useState(false);
   const [isFileLoading, setIsFileLoading] = useState(false);
   const [duplicate, setDuplicate] = useState<{
@@ -150,6 +151,7 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
           void revealCreatedItem(created.id);
         } else {
           router.push("/dashboard");
+          void noteIfHiddenFromHome(created.id);
         }
         onSuccess?.();
         return true;
@@ -168,6 +170,7 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
     [
       router,
       revealCreatedItem,
+      noteIfHiddenFromHome,
       onSuccess,
       onError,
       isOnDashboard,
@@ -296,6 +299,7 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
           void revealCreatedItem(created.id);
         } else {
           router.push("/dashboard");
+          void noteIfHiddenFromHome(created.id);
         }
         onSuccess?.();
         return true;
@@ -311,7 +315,15 @@ export function useUpload(options: UseUploadOptions = {}): UseUploadReturn {
         setIsFileLoading(false);
       }
     },
-    [router, supabase, revealCreatedItem, onSuccess, onError, isOnDashboard],
+    [
+      router,
+      supabase,
+      revealCreatedItem,
+      noteIfHiddenFromHome,
+      onSuccess,
+      onError,
+      isOnDashboard,
+    ],
   );
 
   return {

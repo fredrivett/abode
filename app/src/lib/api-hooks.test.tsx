@@ -15,6 +15,7 @@ import {
   HOME_FEED_QUERY_KEY,
   ITEMS_QUERY_KEY,
   useItemsInfinite,
+  useNoteIfHiddenFromHome,
   useOnReplacedCachedItem,
   useRefreshCachedItems,
   useRemoveCachedItem,
@@ -322,6 +323,72 @@ describe("useRevealCreatedItem", () => {
     expect(posthog.captureException).not.toHaveBeenCalled();
     // Scrolls even when there's nothing to fetch
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+  });
+});
+
+describe("useNoteIfHiddenFromHome", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function setup(hiddenKinds: string[]) {
+    const client = new QueryClient();
+    client.setQueryData(HOME_FEED_QUERY_KEY, { hiddenKinds });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    return renderHook(() => useNoteIfHiddenFromHome(), { wrapper }).result;
+  }
+
+  it("adds the hidden-from-home line to a save of a hidden kind", async () => {
+    vi.mocked(toast.getHistory).mockReturnValueOnce([
+      { id: "saved-item-new", title: "PDF added — reading its pages" },
+    ] as unknown as ReturnType<typeof toast.getHistory>);
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: "document" }],
+    });
+    const note = setup(["document"]);
+
+    await act(() => note.current("new"));
+
+    expect(toast.success).toHaveBeenCalledWith(
+      "PDF added — reading its pages",
+      expect.objectContaining({
+        id: "saved-item-new",
+        description: "Hidden from home by your home feed settings",
+      }),
+    );
+  });
+
+  it("leaves a save of a kind home still shows as it is", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: "image" }],
+    });
+    const note = setup(["document"]);
+
+    await act(() => note.current("new"));
+
+    expect(api.get).toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("leaves a link with no kind yet as it is", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      items: [{ ...makeItem("new", "new"), kind: null }],
+    });
+    const note = setup(["webpage"]);
+
+    await act(() => note.current("new"));
+
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("doesn't fetch the item when home hides nothing", async () => {
+    const note = setup([]);
+
+    await act(() => note.current("new"));
+
+    expect(api.get).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 
