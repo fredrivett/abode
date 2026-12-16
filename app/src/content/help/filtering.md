@@ -55,7 +55,7 @@ Prefix a filter with `-` to exclude items matching that filter.
 
 ## Hiding Types From Home
 
-To keep a type of item without seeing it on your home grid, like scanned documents, go to **Settings → Home feed** and click **Hide a type**. Hidden items stay saved: search and rooms still show them.
+To keep a type of item without seeing it on your home grid, like scanned documents, go to **Settings → Home feed** and click **Hide a type**, or right-click an item of that type and untick **Show … on home**. Hidden items stay saved: search and rooms still show them.
 
 While something is hidden and you aren't searching, an eye icon with a count sits at the right of the search bar. Click it, then **Show them** to search for the hidden items, or **Edit** to change what's hidden.
 
