@@ -30,6 +30,8 @@ type ItemMeta = Prisma.JsonValue;
 
 // Query key constants for consistent invalidation
 export const ITEMS_QUERY_KEY = ["items"] as const;
+/** The user's home feed rules (see `useHomeFeed`) */
+export const HOME_FEED_QUERY_KEY = ["user", "home-feed"] as const;
 
 /**
  * Returns a stable callback that invalidates all items queries in the React Query cache.

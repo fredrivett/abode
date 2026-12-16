@@ -28,6 +28,7 @@ import { SignOutForm } from "@/components/auth/sign-out-form";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { ChecklistPopover } from "@/components/checklist";
 import { SearchInput } from "@/components/search";
+import { HomeHiddenControl } from "@/components/search/home-hidden-control";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { CountBadge } from "@/components/ui/count-badge";
@@ -46,6 +47,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useModifierKeySymbol } from "@/hooks/use-modifier-key-symbol";
 import { setDebugFlag, useDebugFlag } from "@/lib/debug/debug-flag";
+import { useHomeFeed } from "@/lib/items/use-home-feed";
 import { emptySearchState, useFilterOptions, useSearch } from "@/lib/search";
 import { useThemePreference } from "@/lib/use-theme-preference";
 import { cn } from "@/lib/utils";
@@ -86,6 +88,9 @@ const NAV_ITEMS: NavItem[] = [
 function HeaderSearchSection() {
   const { state: searchState, setState: setSearchState } = useSearch();
   const { filterOptions, getFilterValuesForType } = useFilterOptions();
+  const { settings: homeFeed } = useHomeFeed();
+  const hasSearch =
+    searchState.query.length > 0 || searchState.filters.length > 0;
 
   return (
     <HeaderSearchSlot>
@@ -99,6 +104,9 @@ function HeaderSearchSection() {
           focusShortcut
         />
       </div>
+      {!hasSearch && homeFeed && (
+        <HomeHiddenControl settings={homeFeed} onSearch={setSearchState} />
+      )}
       {searchState.filters.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1 self-end lg:gap-2 lg:self-auto">
           <Button
