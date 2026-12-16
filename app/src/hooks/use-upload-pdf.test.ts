@@ -36,7 +36,7 @@ vi.mock("sonner", () => ({
 // Every save toast offers to open the new item, and carries an id so the
 // reveal can re-word it when the item won't show in the grid
 const viewAction = expect.objectContaining({
-  id: expect.stringMatching(/^saved-item-/),
+  id: "saved-item-item-1",
   action: expect.objectContaining({ label: "View" }),
 });
 

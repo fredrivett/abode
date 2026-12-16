@@ -95,11 +95,12 @@ describe("useRevealCreatedItem", () => {
   // mounts a search query whose results list those ids
   function setup({
     showList = true,
-    hiddenKinds,
+    hiddenKinds = [],
     search,
   }: {
     showList?: boolean;
-    hiddenKinds?: string[];
+    // null: the rules haven't loaded yet
+    hiddenKinds?: string[] | null;
     search?: string[];
   } = {}) {
     const client = new QueryClient({
@@ -234,6 +235,23 @@ describe("useRevealCreatedItem", () => {
       expect.objectContaining({ id: "saved-item-new" }),
     );
     expect(posthog.captureException).not.toHaveBeenCalled();
+  });
+
+  it("loads the rules first when they haven't loaded yet", async () => {
+    vi.mocked(api.get).mockImplementation(async (url: string) =>
+      url === "/api/v1/user/home-feed"
+        ? { hiddenKinds: ["document"], hiddenCount: 1 }
+        : { items: [{ ...makeItem("new", "new"), kind: "document" }] },
+    );
+    const { result, listedIds } = setup({ hiddenKinds: null });
+
+    await reveal(() => result.current("new"));
+
+    expect(listedIds()).toEqual(["old"]);
+    expect(toast.success).toHaveBeenCalledWith(
+      "Saved, hidden from home",
+      expect.anything(),
+    );
   });
 
   it("adds a kind that isn't hidden as usual", async () => {
@@ -419,6 +437,24 @@ describe("item cache helpers", () => {
     expect(list()?.pages[0].total).toBe(9);
     // The search on screen still matches it
     expect(search()?.items[0]).toMatchObject({ id: "b", title: "Scan" });
+  });
+
+  it("refetches the full list when an item's kind stops being hidden", () => {
+    const { client, hooks } = setup();
+    client.setQueryData(HOME_FEED_QUERY_KEY, { hiddenKinds: ["document"] });
+    client.setQueryData(itemQueryKey("b"), {
+      ...item("b", "B"),
+      kind: "document",
+    });
+
+    act(() =>
+      hooks.current.replace({
+        ...item("b", "B", "2026-01-02T00:00:00Z"),
+        kind: "image",
+      }),
+    );
+
+    expect(client.getQueryState(ITEMS_QUERY_KEY)?.isInvalidated).toBe(true);
   });
 
   it("keeps a cached copy written after the one arriving", () => {

@@ -137,10 +137,22 @@ type ReplacedItemListener = (item: Item) => void;
 const replacedItemListeners = new Set<ReplacedItemListener>();
 
 function replaceCachedItem(queryClient: QueryClient, item: Item) {
+  // Reassigned from a hidden kind to a shown one: the home list dropped it, so
+  // only a refetch puts it back in its place
+  const hiddenKinds = homeHiddenKinds(queryClient);
+  const before = queryClient.getQueryData<Item>(itemQueryKey(item.id))?.kind;
   patchNowAndAfterFetches(queryClient, () =>
     writeCachedItem(queryClient, item),
   );
   for (const listener of replacedItemListeners) listener(item);
+  // After the patch, whose write would otherwise mark the list fresh again
+  if (
+    before &&
+    hiddenKinds.includes(before) &&
+    !(item.kind && hiddenKinds.includes(item.kind))
+  ) {
+    void queryClient.invalidateQueries({ queryKey: ITEMS_QUERY_KEY });
+  }
 }
 
 function removeCachedItem(queryClient: QueryClient, itemId: string) {
@@ -304,7 +316,16 @@ export function useRevealCreatedItem() {
       const searching = hasSearchCriteria(
         parseSearchParams(new URLSearchParams(window.location.search)),
       );
-      const hiddenKinds = homeHiddenKinds(queryClient);
+      // Unloaded rules aren't "nothing hidden": load them before filtering
+      const hiddenKinds =
+        (
+          await queryClient
+            .ensureQueryData<{ hiddenKinds: ItemKind[] }>({
+              queryKey: HOME_FEED_QUERY_KEY,
+              queryFn: () => api.get("/api/v1/user/home-feed"),
+            })
+            .catch(() => null)
+        )?.hiddenKinds ?? [];
       // No list loaded counts as listed: its first fetch includes the item
       // (or leaves it out, when its kind is hidden from home)
       const isListed = () =>
