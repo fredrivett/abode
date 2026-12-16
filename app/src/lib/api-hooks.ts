@@ -17,7 +17,6 @@ import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import type { SimilarImagesResponse } from "@/app/api/v1/items/[id]/similar/route";
 import { api } from "./api-client";
-import { ITEM_KIND_LABELS } from "./item-kind-reassignment";
 import { itemQueryKey } from "./items/use-item";
 import { savedItemToastId, viewSavedItemAction } from "./items/view-saved-item";
 import {
@@ -366,20 +365,12 @@ export function useRevealCreatedItem() {
 
       if (searching) {
         if ((await isInActiveSearch(queryClient, itemId)) === false) {
-          toast.success("Saved, not in this search", {
-            id: savedItemToastId(itemId),
-            description: "Clear the search to see it, or view it now.",
-            action: viewSavedItemAction(itemId),
-          });
+          noteWhereSaved(itemId, "Not shown in these search results");
         }
         return;
       }
       if (hiddenKind) {
-        toast.success("Saved, hidden from home", {
-          id: savedItemToastId(itemId),
-          description: `Your home feed hides ${ITEM_KIND_LABELS[hiddenKind].toLowerCase()}s. Search still finds it.`,
-          action: viewSavedItemAction(itemId),
-        });
+        noteWhereSaved(itemId, "Hidden from home by your home feed settings");
         return;
       }
       // The new item went first in the full list, so bring the top into view
@@ -390,6 +381,21 @@ export function useRevealCreatedItem() {
     },
     [queryClient],
   );
+}
+
+/**
+ * Adds why the new item isn't on screen under its save toast, keeping that
+ * toast's own title ("URL added — processing in background" and the like)
+ */
+function noteWhereSaved(itemId: string, description: string) {
+  const id = savedItemToastId(itemId);
+  const saved = toast.getHistory().find((t) => t.id === id);
+  const title = saved && "title" in saved ? saved.title : undefined;
+  toast.success(typeof title === "function" ? title() : (title ?? "Saved"), {
+    id,
+    description,
+    action: viewSavedItemAction(itemId),
+  });
 }
 
 /**

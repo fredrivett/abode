@@ -28,7 +28,9 @@ import type { Item } from "./types/item";
 
 vi.mock("posthog-js", () => ({ default: { captureException: vi.fn() } }));
 vi.mock("./api-client", () => ({ api: { get: vi.fn() } }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), getHistory: vi.fn(() => []) },
+}));
 
 function makeItem(id: string, title: string): Item {
   return { id, title } as unknown as Item;
@@ -231,8 +233,11 @@ describe("useRevealCreatedItem", () => {
     expect(listedIds()).toEqual(["old"]);
     expect(scrollTo).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(
-      "Saved, hidden from home",
-      expect.objectContaining({ id: "saved-item-new" }),
+      "Saved",
+      expect.objectContaining({
+        id: "saved-item-new",
+        description: "Hidden from home by your home feed settings",
+      }),
     );
     expect(posthog.captureException).not.toHaveBeenCalled();
   });
@@ -249,8 +254,10 @@ describe("useRevealCreatedItem", () => {
 
     expect(listedIds()).toEqual(["old"]);
     expect(toast.success).toHaveBeenCalledWith(
-      "Saved, hidden from home",
-      expect.anything(),
+      "Saved",
+      expect.objectContaining({
+        description: "Hidden from home by your home feed settings",
+      }),
     );
   });
 
@@ -266,16 +273,22 @@ describe("useRevealCreatedItem", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("says when the search on screen leaves the new item out", async () => {
+  it("keeps the save's title and says the search on screen leaves the item out", async () => {
     window.history.replaceState(null, "", "/dashboard?type=image");
+    vi.mocked(toast.getHistory).mockReturnValueOnce([
+      { id: "saved-item-new", title: "URL added — processing in background" },
+    ] as unknown as ReturnType<typeof toast.getHistory>);
     vi.mocked(api.get).mockResolvedValue({ items: [makeItem("new", "new")] });
     const { result } = setup({ search: ["other"] });
 
     await reveal(() => result.current("new"));
 
     expect(toast.success).toHaveBeenCalledWith(
-      "Saved, not in this search",
-      expect.objectContaining({ id: "saved-item-new" }),
+      "URL added — processing in background",
+      expect.objectContaining({
+        id: "saved-item-new",
+        description: "Not shown in these search results",
+      }),
     );
   });
 
