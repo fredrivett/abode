@@ -2,7 +2,6 @@
 
 import { Check, Loader2, Plus } from "lucide-react";
 import Link from "next/link";
-import posthog from "posthog-js";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { IsLoading } from "@/components/ui/is-loading";
@@ -12,6 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { api } from "@/lib/api-client";
+import { useRoomMembership } from "@/lib/items/use-room-membership";
 import type { ItemRoom } from "@/lib/types/item";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,7 @@ export function AddToRoomPopover({
   const [togglingRoomId, setTogglingRoomId] = useState<string | null>(null);
 
   const [hasFetched, setHasFetched] = useState(false);
+  const { addToRoom, removeFromRoom } = useRoomMembership(itemId);
 
   // Fetch static rooms when popover opens (only once)
   useEffect(() => {
@@ -82,41 +83,16 @@ export function AddToRoomPopover({
   );
 
   const handleToggleRoom = async (room: Room) => {
-    const isInRoom = isItemInRoom(room.id);
     setTogglingRoomId(room.id);
-
-    try {
-      if (isInRoom) {
-        // Remove from room
-        await api.delete(`/api/v1/rooms/${room.id}/items`, {
-          body: JSON.stringify({ itemId }),
-        });
+    if (isItemInRoom(room.id)) {
+      if (await removeFromRoom(room)) {
         onRoomsChange(currentRooms.filter((r) => r.id !== room.id));
-        toast.success(`Removed from ${room.name}`);
-      } else {
-        // Add to room
-        const response = await api.post<{ room: ItemRoom }>(
-          `/api/v1/rooms/${room.id}/items`,
-          { itemId },
-        );
-        onRoomsChange([...currentRooms, response.room]);
-
-        // Not the room name: rooms can be private and their names are content
-        posthog.capture("item_added_to_room", {
-          item_id: itemId,
-          room_id: room.id,
-        });
-
-        toast.success(`Added to ${room.name}`);
       }
-    } catch (error) {
-      posthog.captureException(error);
-      toast.error(
-        isInRoom ? "Failed to remove from room" : "Failed to add to room",
-      );
-    } finally {
-      setTogglingRoomId(null);
+    } else {
+      const added = await addToRoom(room);
+      if (added) onRoomsChange([...currentRooms, added]);
     }
+    setTogglingRoomId(null);
   };
 
   return (

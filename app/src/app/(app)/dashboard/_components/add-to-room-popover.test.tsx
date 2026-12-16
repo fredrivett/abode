@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,11 +33,13 @@ describe("AddToRoomPopover", () => {
   it("tracks adding to a room without the room's name", async () => {
     const onRoomsChange = vi.fn();
     render(
-      <AddToRoomPopover
-        itemId="item-1"
-        currentRooms={[]}
-        onRoomsChange={onRoomsChange}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <AddToRoomPopover
+          itemId="item-1"
+          currentRooms={[]}
+          onRoomsChange={onRoomsChange}
+        />
+      </QueryClientProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /add to room/i }));

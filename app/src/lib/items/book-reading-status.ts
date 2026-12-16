@@ -55,6 +55,14 @@ export const BOOK_READING_STATUS_LABELS: Record<BookReadingStatus, string> = {
   dnf: "Did not finish",
 };
 
+// The order statuses are offered in, from not started to finished
+export const BOOK_READING_STATUS_ORDER: BookReadingStatus[] = [
+  "want_to_read",
+  "reading",
+  "read",
+  "dnf",
+];
+
 // Label for a book saved without a reading status (status null)
 export const NOT_TRACKED_LABEL = "Not tracked";
 

@@ -70,10 +70,14 @@ vi.mock("../item-dialog-context", () => ({
 let useItemReturn: { data: Item | undefined; isError?: boolean } = {
   data: undefined,
 };
+// The ids the dialog asked to fetch (enabled calls only)
+let fetchedIds: (string | null)[] = [];
 vi.mock("@/lib/items/use-item", () => ({
   // Respect `enabled` so a gated-off fetch (e.g. a non-owner) returns nothing.
-  useItem: (_id: string | null, enabled: boolean) =>
-    enabled ? useItemReturn : { data: undefined },
+  useItem: (id: string | null, enabled: boolean) => {
+    if (enabled) fetchedIds.push(id);
+    return enabled ? useItemReturn : { data: undefined };
+  },
 }));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
@@ -86,8 +90,17 @@ vi.mock("./note-draft-dialog-body", () => ({
 }));
 
 vi.mock("./item-dialog-skeleton", () => ({
-  ItemDialogSkeletonBody: ({ seed }: { seed: { id: string } }) => (
-    <div data-testid="skeleton" data-item={seed.id} />
+  ItemDialogSkeletonBody: ({
+    seed,
+  }: {
+    seed: { id: string; title: string | null; imageFileKey: string | null };
+  }) => (
+    <div
+      data-testid="skeleton"
+      data-item={seed.id}
+      data-title={seed.title ?? ""}
+      data-image={seed.imageFileKey ?? ""}
+    />
   ),
 }));
 
@@ -105,13 +118,18 @@ const items = [
   { id: "b", title: "B", kind: "image", fileKey: "fb", coverFileKey: null },
 ] as unknown as Item[];
 
-function renderDialog(props?: { canEdit?: boolean; initialItem?: Item }) {
+function renderDialog(props?: {
+  canEdit?: boolean;
+  initialItem?: Item;
+  partialListItems?: boolean;
+}) {
   return render(
     <CentralItemDialog
       onItemRenamed={() => {}}
       canEdit={props?.canEdit ?? true}
       items={items}
       initialItem={props?.initialItem}
+      partialListItems={props?.partialListItems}
     />,
   );
 }
@@ -120,6 +138,7 @@ beforeEach(() => {
   closeItem.mockClear();
   dialogState = { openItemId: null, openItemSeed: null };
   useItemReturn = { data: undefined };
+  fetchedIds = [];
   noteDraft = null;
 });
 
@@ -336,6 +355,45 @@ describe("CentralItemDialog", () => {
       <CentralItemDialog onItemRenamed={() => {}} canEdit items={items} />,
     );
     expect(screen.queryByTestId("body")).not.toBeInTheDocument();
+  });
+
+  it("shows a room owner the full item, not the room's public copy", () => {
+    dialogState = { openItemId: "b" };
+    const view = renderDialog({ partialListItems: true });
+    // The list's copy has no notes or sharing, so it never reaches the body
+    expect(screen.queryByTestId("body")).not.toBeInTheDocument();
+    // The card's title and image stand in while the full item loads
+    const skeleton = screen.getByTestId("skeleton");
+    expect(skeleton).toHaveAttribute("data-item", "b");
+    expect(skeleton).toHaveAttribute("data-title", "B");
+    expect(skeleton).toHaveAttribute("data-image", "fb");
+    expect(new Set(fetchedIds)).toEqual(new Set(["b"]));
+
+    useItemReturn = {
+      data: { ...items[1], title: "B (full)" } as unknown as Item,
+    };
+    view.rerender(
+      <CentralItemDialog
+        onItemRenamed={() => {}}
+        canEdit
+        items={items}
+        partialListItems
+      />,
+    );
+    expect(screen.getByTestId("body")).toHaveAttribute(
+      "data-title",
+      "B (full)",
+    );
+  });
+
+  it("shows a room visitor the room's copy without fetching", () => {
+    dialogState = { openItemId: "b" };
+    useItemReturn = {
+      data: { ...items[1], title: "B (full)" } as unknown as Item,
+    };
+    renderDialog({ partialListItems: true, canEdit: false });
+    expect(screen.getByTestId("body")).toHaveAttribute("data-title", "B");
+    expect(fetchedIds).toEqual([]);
   });
 
   it("removes the dialog once the open item clears", () => {

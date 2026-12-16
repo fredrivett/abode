@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProcessingStatus } from "@prisma/client";
 import {
   AlertCircle,
   BookOpen,
@@ -93,7 +92,7 @@ import { VideoDetailView } from "@/components/video/video-detail-view";
 import { WebpageLinkCard } from "@/components/webpage/webpage-link-card";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { api, isDailyLimitError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
 import {
   useRefreshCachedItems,
   useRemoveCachedItem,
@@ -122,11 +121,12 @@ import { getProxyImageUrl } from "@/lib/image-url";
 import { articleCardMode } from "@/lib/items/article-card-mode";
 import { shouldShowReadingStatusBadge } from "@/lib/items/book-reading-status";
 import { captureSourceLabel } from "@/lib/items/capture-source";
-import { downloadFileName } from "@/lib/items/download-file-name";
 import { hasKindSpecificCardContent } from "@/lib/items/kind-specific-card-content";
 import { shouldShowMissingFile } from "@/lib/items/missing-file";
 import { getProcessingErrorCopy } from "@/lib/items/processing-error-copy";
 import { supportsSimilarImages } from "@/lib/items/similar-images-support";
+import { useItemActions } from "@/lib/items/use-item-actions";
+import { useRoomMembership } from "@/lib/items/use-room-membership";
 import {
   MAX_USER_TAG_LENGTH,
   MAX_USER_TAGS,
@@ -142,21 +142,22 @@ import {
   chipSearchAnalytics,
   chipSearchState,
 } from "@/lib/search/chip-search";
-import { createClient } from "@/lib/supabase/client";
 import type {
   ExternalLink as ExternalLinkType,
   Item,
   ItemRoom,
 } from "@/lib/types/item";
-import { getAppBaseUrl } from "@/lib/url";
 import { isValidUrl } from "@/lib/url-utils";
-import { DAILY_LIMIT_REACHED_MESSAGE } from "@/lib/usage-limits.shared";
 import { cn } from "@/lib/utils";
 import { useMilestoneStore } from "@/stores/milestone-store";
 import { useUserStore } from "@/stores/user-store";
 import { AddToRoomPopover } from "./_components/add-to-room-popover";
 import { ColorHighlightOverlay } from "./_components/color-highlight-overlay";
 import { ColorsBar } from "./_components/colors-bar";
+import {
+  type CardRoom,
+  ItemCardContextMenu,
+} from "./_components/item-card-context-menu";
 import { ItemTypeField } from "./_components/item-type-field";
 import { LocationDisplay } from "./_components/location-display";
 import {
@@ -291,6 +292,8 @@ type ItemCardProps = {
    * remove the card, since deleting only updates the React Query items caches.
    */
   onDeleted?: () => void;
+  /** The manual room the card is shown in, for the menu's Remove from room */
+  room?: CardRoom;
 };
 
 /**
@@ -307,6 +310,7 @@ export function ItemCard({
   mimeType,
   canEdit = true,
   onDeleted,
+  room,
 }: ItemCardProps) {
   const removeCachedItem = useRemoveCachedItem();
   const gridImageSizes = useGridImageSizes();
@@ -458,20 +462,41 @@ export function ItemCard({
     });
   };
 
+  // Every card state gets the right-click menu; Delete reuses the card's dialog
+  const withMenu = (card: ReactNode) => (
+    <ItemCardContextMenu
+      item={item}
+      name={itemName}
+      canEdit={canEdit}
+      onOpen={handleOpenDetail}
+      onDelete={() => setShowDeleteDialog(true)}
+      room={room}
+    >
+      {card}
+      <DeleteItemDialog
+        open={showDeleteDialog}
+        onOpenChange={setShowDeleteDialog}
+        onConfirm={handleDelete}
+        isDeleting={isDeleting}
+        itemName={itemName}
+      />
+    </ItemCardContextMenu>
+  );
+
   if (error) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
       >
         <p className="text-destructive text-sm">{error}</p>
-      </div>
+      </div>,
     );
   }
 
   // Products without cover images get a placeholder card
   if (isProduct && !previewUrl && !imageFileKey) {
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -526,14 +551,14 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Books without cover images get a placeholder card
   if (isBook && !previewUrl && !imageFileKey) {
     const bookAuthors = item.bookDetails?.authors ?? [];
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -587,7 +612,7 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
@@ -607,7 +632,7 @@ export function ItemCard({
         articleDomain = new URL(item.sourceUrl).hostname;
       } catch {}
     }
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -654,7 +679,7 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
@@ -676,7 +701,7 @@ export function ItemCard({
       }
     }
     const PlaceholderIcon = isPdfAwaitingPages ? FileText : ExternalLink;
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -721,13 +746,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Note items render their text content directly (no cover image)
   if (isNote) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -752,13 +777,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Twitter items get the custom TwitterCard
   if (isTwitter && item.twitterDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -784,13 +809,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Instagram items get the custom InstagramCard
   if (isInstagram && item.instagramDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -815,13 +840,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Video items get the custom VideoCard
   if (isVideo && item.videoDetails) {
-    return (
+    return withMenu(
       <>
         <div className="relative h-full w-full">
           <ProcessingOverlay status={item.processingStatus} />
@@ -847,13 +872,13 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   // Books with a cover get the 3D book treatment on a neutral surface
   if (isBook && previewUrl) {
-    return (
+    return withMenu(
       <>
         <button
           type="button"
@@ -891,12 +916,12 @@ export function ItemCard({
             onDeleted={onDeleted}
           />
         )}
-      </>
+      </>,
     );
   }
 
   if (!previewUrl) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
@@ -905,12 +930,12 @@ export function ItemCard({
           label="Loading preview"
           className="text-gray-500 text-sm dark:text-gray-400"
         />
-      </div>
+      </div>,
     );
   }
 
   if (!hasDisplayableImage) {
-    return (
+    return withMenu(
       <div
         className="flex h-full items-center justify-center border border-gray-200 bg-gray-50 px-4 py-6 text-center dark:border-gray-800 dark:bg-gray-900"
         style={gridCardStyle}
@@ -935,14 +960,7 @@ export function ItemCard({
             </Button>
           </div>
         </div>
-        <DeleteItemDialog
-          open={showDeleteDialog}
-          onOpenChange={setShowDeleteDialog}
-          onConfirm={handleDelete}
-          isDeleting={isDeleting}
-          itemName={itemName}
-        />
-      </div>
+      </div>,
     );
   }
 
@@ -962,7 +980,7 @@ export function ItemCard({
       : topColor.hex
     : undefined;
 
-  return (
+  return withMenu(
     <>
       <div
         className={cn(
@@ -1031,7 +1049,7 @@ export function ItemCard({
           onDeleted={onDeleted}
         />
       )}
-    </>
+    </>,
   );
 }
 
@@ -1073,23 +1091,14 @@ function RemoveFromRoomButton({
   onRemoved,
 }: RemoveFromRoomButtonProps) {
   const [isRemoving, setIsRemoving] = useState(false);
+  const { removeFromRoom } = useRoomMembership(itemId);
 
   const handleRemove = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsRemoving(true);
-
-    try {
-      await api.delete(`/api/v1/rooms/${room.id}/items`, {
-        body: JSON.stringify({ itemId }),
-      });
-      onRemoved();
-      toast.success(`Removed from ${room.name}`);
-    } catch {
-      toast.error("Failed to remove from room");
-    } finally {
-      setIsRemoving(false);
-    }
+    if (await removeFromRoom(room)) onRemoved();
+    setIsRemoving(false);
   };
 
   return (
@@ -1539,6 +1548,7 @@ export function ItemDetailBody({
   const [hoveredColorHex, setHoveredColorHex] = useState<string | null>(null);
   const isAdmin = useUserStore((state) => state.isAdmin) ?? false;
   const username = useUserStore((state) => state.username);
+  const actions = useItemActions(item);
 
   const descriptionRef = useRef<HTMLParagraphElement>(null);
 
@@ -1676,57 +1686,20 @@ export function ItemDetailBody({
   const handleExcludeToggle = async () => {
     const newValue = !excludeFromPublicRooms;
     setIsSavingExclude(true);
-    try {
-      await api.patch(`/api/v1/items/${item.id}`, {
-        excludeFromPublicRooms: newValue,
-      });
+    if (await actions.setExcludeFromPublicRooms(newValue)) {
       setExcludeFromPublicRooms(newValue);
-
-      // Track item privacy change
-      posthog.capture("item_privacy_updated", {
-        item_id: item.id,
-        exclude_from_public: newValue,
-      });
-
-      toast.success(
-        newValue ? "Excluded from public rooms" : "Included in public rooms",
-      );
-    } catch (error) {
-      log.error({ error }, "Exclude toggle error");
-      toast.error("Failed to update setting");
-    } finally {
-      setIsSavingExclude(false);
     }
+    setIsSavingExclude(false);
   };
 
   const handleCoverToggle = async () => {
     const newHidden = !coverHidden;
     setIsSavingCover(true);
-    try {
-      const updated = await api.patch<Item>(`/api/v1/items/${item.id}`, {
-        coverHidden: newHidden,
-      });
-      setCoverHidden(newHidden);
-
-      posthog.capture("item_cover_visibility_updated", {
-        item_id: item.id,
-        cover_hidden: newHidden,
-      });
-
-      // The grid card swaps between cover and text immediately
-      replaceCachedItem(updated);
-      toast.success(newHidden ? "Cover hidden" : "Cover shown");
-    } catch (error) {
-      log.error({ error }, "Cover toggle error");
-      toast.error("Failed to update setting");
-    } finally {
-      setIsSavingCover(false);
-    }
+    if (await actions.setCoverHidden(newHidden)) setCoverHidden(newHidden);
+    setIsSavingCover(false);
   };
 
-  const shareUrl = username
-    ? `${getAppBaseUrl()}/@${username}/items/${item.id}`
-    : null;
+  const { shareUrl } = actions;
 
   // Only the owner shares highlights, and the link needs their username
   const openShareHighlight =
@@ -1754,20 +1727,8 @@ export function ItemDetailBody({
   const handleShareToggle = async () => {
     const newValue = !isShared;
     setIsSavingShare(true);
-    try {
-      await api.patch(`/api/v1/items/${item.id}`, { shared: newValue });
-      setIsShared(newValue);
-      posthog.capture("item_share_toggled", {
-        item_id: item.id,
-        shared: newValue,
-      });
-      toast.success(newValue ? "Sharing enabled" : "Sharing stopped");
-    } catch (error) {
-      log.error({ error }, "Share toggle error");
-      toast.error("Failed to update sharing");
-    } finally {
-      setIsSavingShare(false);
-    }
+    if (await actions.setShared(newValue)) setIsShared(newValue);
+    setIsSavingShare(false);
   };
 
   const handleSharedHighlightsToggle = async () => {
@@ -1911,55 +1872,9 @@ export function ItemDetailBody({
   };
 
   const handleDownload = async () => {
-    // A PDF document downloads its original PDF, not page 1's image
-    const downloadKey = item.sourceFileKey ?? item.fileKey;
-    if (!downloadKey) {
-      toast.error("No file available to download");
-      return;
-    }
-
     setIsDownloading(true);
-    try {
-      // Created on use, so the sidebar renders without Supabase configured
-      // (Storybook); the browser client is a singleton anyway
-      const { data, error: downloadError } = await createClient()
-        .storage.from("items")
-        .download(downloadKey);
-
-      if (downloadError || !data) {
-        toast.error(downloadError?.message || "Failed to download file");
-        return;
-      }
-
-      // Create a download link and trigger it
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = downloadFileName({
-        name,
-        originalName: item.meta?.originalName,
-        isPdf: !!item.sourceFileKey,
-      });
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      // Track item download event
-      posthog.capture("item_downloaded", {
-        item_id: item.id,
-        item_kind: item.kind,
-        is_pdf: !!item.sourceFileKey,
-      });
-
-      toast.success("Download started");
-    } catch (error) {
-      log.error({ error }, "Download error");
-      posthog.captureException(error);
-      toast.error("Failed to download file");
-    } finally {
-      setIsDownloading(false);
-    }
+    await actions.download(name);
+    setIsDownloading(false);
   };
 
   const handleAddLink = async () => {
@@ -2016,37 +1931,9 @@ export function ItemDetailBody({
 
   const handleRetry = async () => {
     setIsRetrying(true);
-    try {
-      const response = await api.post<{ processingStatus: ProcessingStatus }>(
-        `/api/v1/items/${item.id}/retry`,
-      );
-      setCurrentProcessingStatus(response.processingStatus);
-      void refreshCachedItems([item.id]);
-
-      // Track retry event
-      posthog.capture("item_retry", {
-        item_id: item.id,
-        item_kind: item.kind,
-        source_type: item.sourceType,
-      });
-
-      // Completed means nothing will rerun (e.g. no background processing)
-      toast.success(
-        response.processingStatus === "completed"
-          ? "Item ready"
-          : "Retrying analysis...",
-      );
-    } catch (error) {
-      log.error({ error }, "Retry error");
-      posthog.captureException(error);
-      toast.error(
-        isDailyLimitError(error)
-          ? DAILY_LIMIT_REACHED_MESSAGE
-          : "Failed to retry analysis",
-      );
-    } finally {
-      setIsRetrying(false);
-    }
+    const status = await actions.reanalyse();
+    if (status) setCurrentProcessingStatus(status);
+    setIsRetrying(false);
   };
 
   return (
