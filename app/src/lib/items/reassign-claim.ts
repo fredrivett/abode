@@ -1,3 +1,4 @@
+import type { ProcessingStatus } from "@prisma/client";
 import db from "@/lib/db";
 import { startOfUtcDay } from "@/lib/usage-limits";
 
@@ -12,25 +13,38 @@ import { startOfUtcDay } from "@/lib/usage-limits";
  * enrichment). Non-admins also get one claim per item per UTC day; admins skip
  * that daily gate but not the single-in-flight one.
  *
- * Returns whether this request claimed it; callers must not trigger the paid
- * pipeline (or count usage) when it returns false.
+ * The claim is also a compare-and-set on `expectedStatus`, the status the caller
+ * read and will restore on rollback: if another request moved the item since
+ * (e.g. a retry that ran to completion), the claim loses rather than letting the
+ * rollback write back a stale status.
+ *
+ * Returns the claim's `processingStartedAt` stamp, or null when this request
+ * didn't claim it; callers must not trigger the paid pipeline (or count usage)
+ * on null, and roll back only while the item still carries that stamp.
  */
-export async function claimDailyReassign(
-  itemId: string,
-  userId: string,
-  isAdmin: boolean,
-): Promise<boolean> {
+export async function claimDailyReassign({
+  itemId,
+  userId,
+  isAdmin,
+  expectedStatus,
+}: {
+  itemId: string;
+  userId: string;
+  isAdmin: boolean;
+  expectedStatus: ProcessingStatus;
+}): Promise<Date | null> {
+  const claimedAt = new Date();
+  const processingStatus = {
+    equals: expectedStatus,
+    notIn: ["processing", "deferred"] satisfies ProcessingStatus[],
+  };
   const { count } = await db.item.updateMany({
     where: isAdmin
-      ? {
-          id: itemId,
-          userId,
-          processingStatus: { notIn: ["processing", "deferred"] },
-        }
+      ? { id: itemId, userId, processingStatus }
       : {
           id: itemId,
           userId,
-          processingStatus: { notIn: ["processing", "deferred"] },
+          processingStatus,
           OR: [
             { lastReassignedAt: null },
             { lastReassignedAt: { lt: startOfUtcDay() } },
@@ -38,11 +52,11 @@ export async function claimDailyReassign(
         },
     data: {
       processingStatus: "processing",
-      lastReassignedAt: new Date(),
+      lastReassignedAt: claimedAt,
       // Restart the reaper clock for this fresh attempt
-      processingStartedAt: new Date(),
+      processingStartedAt: claimedAt,
     },
   });
 
-  return count > 0;
+  return count > 0 ? claimedAt : null;
 }

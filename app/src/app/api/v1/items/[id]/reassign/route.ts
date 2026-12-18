@@ -83,8 +83,13 @@ async function handlePOST(
     const previousStatus = item.processingStatus;
     const previousLastReassignedAt = item.lastReassignedAt;
 
-    const claimed = await claimDailyReassign(id, user.id, isAdmin);
-    if (!claimed) {
+    const claimedAt = await claimDailyReassign({
+      itemId: id,
+      userId: user.id,
+      isAdmin,
+      expectedStatus: previousStatus,
+    });
+    if (!claimedAt) {
       return NextResponse.json(
         { message: "You can only change an item's type once per day" },
         {
@@ -94,9 +99,16 @@ async function handlePOST(
       );
     }
 
+    // Only while the item still holds this claim: once a run has started (it
+    // advances processingStartedAt) or anyone else has written the row, the
+    // snapshot is stale and restoring it would strand or overwrite their work
     const restoreClaim = () =>
-      db.item.update({
-        where: { id },
+      db.item.updateMany({
+        where: {
+          id,
+          processingStatus: "processing",
+          processingStartedAt: claimedAt,
+        },
         data: {
           processingStatus: previousStatus,
           lastReassignedAt: previousLastReassignedAt,

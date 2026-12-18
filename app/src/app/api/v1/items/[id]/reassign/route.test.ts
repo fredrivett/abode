@@ -92,6 +92,20 @@ const webpageItem = {
   lastReassignedAt: null as Date | null,
 };
 
+// The rollback only applies while the item still holds this request's claim
+function expectClaimRestored() {
+  const [claim, restore] = mockItemUpdateMany.mock.calls.map(([arg]) => arg);
+  expect(restore).toEqual({
+    where: {
+      id: ITEM_ID,
+      processingStatus: "processing",
+      processingStartedAt: claim.data.processingStartedAt,
+    },
+    data: { processingStatus: "completed", lastReassignedAt: null },
+  });
+  expect(mockItemUpdate).not.toHaveBeenCalled();
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetUser.mockResolvedValue({
@@ -173,6 +187,8 @@ describe("POST /api/v1/items/[id]/reassign", () => {
     expect(mockItemUpdateMany).toHaveBeenCalledTimes(1);
     const claim = mockItemUpdateMany.mock.calls[0][0];
     expect(claim.where.OR).toBeDefined(); // non-admin: gated per UTC day
+    // Compare-and-set on the status it read, so the rollback can't restore a stale one
+    expect(claim.where.processingStatus.equals).toBe("completed");
     expect(claim.data).toMatchObject({ processingStatus: "processing" });
 
     expect(mockTrigger).toHaveBeenCalledWith(
@@ -196,10 +212,7 @@ describe("POST /api/v1/items/[id]/reassign", () => {
     mockTrigger.mockRejectedValue(new Error("no trigger key"));
     const res = await call({ kind: "article" });
     expect(res.status).toBe(500);
-    expect(mockItemUpdate).toHaveBeenCalledWith({
-      where: { id: ITEM_ID },
-      data: { processingStatus: "completed", lastReassignedAt: null },
-    });
+    expectClaimRestored();
   });
 
   it("counts a claimed reassign against the reanalysis bucket", async () => {
@@ -223,10 +236,7 @@ describe("POST /api/v1/items/[id]/reassign", () => {
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("3600");
     expect(mockTrigger).not.toHaveBeenCalled();
-    expect(mockItemUpdate).toHaveBeenCalledWith({
-      where: { id: ITEM_ID },
-      data: { processingStatus: "completed", lastReassignedAt: null },
-    });
+    expectClaimRestored();
   });
 
   it("never blocks in shadow mode even when the action is over limit", async () => {
@@ -254,7 +264,7 @@ describe("POST /api/v1/items/[id]/reassign", () => {
       expect(res.headers.get("Retry-After")).toBeTruthy();
       expect(mockGuard).not.toHaveBeenCalled();
       expect(mockTrigger).not.toHaveBeenCalled();
-      expect(mockItemUpdate).not.toHaveBeenCalled();
+      expect(mockItemUpdateMany).toHaveBeenCalledOnce(); // no rollback
     });
 
     it("claims without the per-day gate for admins", async () => {
