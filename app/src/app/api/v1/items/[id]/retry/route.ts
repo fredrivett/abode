@@ -10,7 +10,11 @@ import db, { systemDb } from "@/lib/db";
 import { authedRoute } from "@/lib/http/authed-route";
 import { dailyLimitResponse } from "@/lib/http/daily-limit";
 import { enqueueUserProcessing } from "@/lib/items/enqueue-user-processing";
-import { claimFailedRetry } from "@/lib/items/retry-claim";
+import {
+  claimAdminRetry,
+  claimFailedRetry,
+  revertRetryClaim,
+} from "@/lib/items/retry-claim";
 import { createLogger } from "@/lib/logger.server";
 import { captureServerException } from "@/lib/posthog-server";
 import { createClient } from "@/lib/supabase/server";
@@ -134,42 +138,26 @@ async function handlePOST(
       });
     }
 
-    if (!isAdmin) {
-      const claimed = await claimFailedRetry(id, user.id);
-      if (!claimed) {
-        return NextResponse.json({
-          success: true,
-          message: "Retry already in progress",
-          processingStatus: "processing",
-        });
-      }
-    } else {
-      await client.item.update({
-        where: { id },
-        data: {
-          processingStatus: "processing",
-          processingError: null,
-          // Restart the reaper clock for this fresh attempt
-          processingStartedAt: new Date(),
-        },
+    // Admins may retry a stuck item in any state, so their claim compare-and-sets
+    // against what they read rather than requiring `failed`
+    const claimedAt = isAdmin
+      ? await claimAdminRetry({ client, itemId: id, read: item })
+      : await claimFailedRetry(id, user.id);
+    if (!claimedAt) {
+      return NextResponse.json({
+        success: true,
+        message: "Retry already in progress",
+        processingStatus: "processing",
       });
     }
 
-    const previousStatus = item.processingStatus;
-    const previousProcessingStartedAt = item.processingStartedAt;
-    // Restore both status AND the reaper clock — the admin claim bumped
-    // processingStartedAt, and a failed retry must leave an already-stuck item
-    // eligible for the sweep at its original time, not a fresh 4h window.
-    // `processingError` stamps a reason when reverting to `failed` (enqueue
-    // failure) so it doesn't render as a bare "unknown".
     const revert = (processingError?: ProcessingErrorReason) =>
-      client.item.update({
-        where: { id },
-        data: {
-          processingStatus: previousStatus,
-          processingStartedAt: previousProcessingStartedAt,
-          ...(processingError ? { processingError } : {}),
-        },
+      revertRetryClaim({
+        client,
+        itemId: id,
+        claimedAt,
+        restore: item,
+        processingError,
       });
 
     const guard = await guardDailyLimit(user.id, "reanalysis");
@@ -235,9 +223,7 @@ async function handlePOST(
       }
     } catch (triggerError) {
       log.error({ triggerError, itemId: id }, "Failed to trigger retry task");
-      // Only a revert back to `failed` gets the reason stamped; a non-failed
-      // previous status (admin retrying a processing/completed item) reverts clean.
-      await revert(previousStatus === "failed" ? "enqueue_failed" : undefined);
+      await revert("enqueue_failed");
       captureServerException(triggerError, undefined, {
         route: "POST /api/v1/items/[id]/retry",
         stage: "trigger:retry",
