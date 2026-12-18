@@ -277,6 +277,7 @@ describe("POST /api/v1/items/[id]/reassign", () => {
       const res = await call({ kind: "article" });
       expect(res.status).toBe(409);
       expect(res.headers.get("Retry-After")).toBeNull();
+      expect(mockItemUpdateMany).toHaveBeenCalledOnce(); // no rollback
       expect(mockGuard).not.toHaveBeenCalled();
       expect(mockTrigger).not.toHaveBeenCalled();
     });
