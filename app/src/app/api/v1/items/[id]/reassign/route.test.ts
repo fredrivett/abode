@@ -94,6 +94,7 @@ const webpageItem = {
 
 // The rollback only applies while the item still holds this request's claim
 function expectClaimRestored() {
+  expect(mockItemUpdateMany).toHaveBeenCalledTimes(2);
   const [claim, restore] = mockItemUpdateMany.mock.calls.map(([arg]) => arg);
   expect(restore).toEqual({
     where: {
@@ -257,7 +258,11 @@ describe("POST /api/v1/items/[id]/reassign", () => {
   });
 
   describe("per-item once-per-UTC-day cap", () => {
-    it("returns 429 without counting or triggering when the claim is already taken", async () => {
+    it("returns 429 without counting or triggering when already reassigned today", async () => {
+      mockItemFindUnique.mockResolvedValue({
+        ...webpageItem,
+        lastReassignedAt: new Date(),
+      });
       mockItemUpdateMany.mockResolvedValue({ count: 0 });
       const res = await call({ kind: "article" });
       expect(res.status).toBe(429);
@@ -265,6 +270,15 @@ describe("POST /api/v1/items/[id]/reassign", () => {
       expect(mockGuard).not.toHaveBeenCalled();
       expect(mockTrigger).not.toHaveBeenCalled();
       expect(mockItemUpdateMany).toHaveBeenCalledOnce(); // no rollback
+    });
+
+    it("returns 409, not the daily-limit 429, when the item changed since it was read", async () => {
+      mockItemUpdateMany.mockResolvedValue({ count: 0 });
+      const res = await call({ kind: "article" });
+      expect(res.status).toBe(409);
+      expect(res.headers.get("Retry-After")).toBeNull();
+      expect(mockGuard).not.toHaveBeenCalled();
+      expect(mockTrigger).not.toHaveBeenCalled();
     });
 
     it("claims without the per-day gate for admins", async () => {
