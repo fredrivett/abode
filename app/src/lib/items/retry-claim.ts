@@ -29,8 +29,8 @@ export async function claimFailedRetry(
 /**
  * Atomically claim an admin retry of `itemId` from whatever state it was read
  * in — admins may retry a stuck `processing` item, so this doesn't require
- * `failed`. It's a compare-and-set against that read: if anyone changed the
- * item since (another claim or its revert), it matches nothing, so an admin
+ * `failed`. It's a compare-and-set against that read: if the item's status or
+ * `processingStartedAt` differs from it now, it matches nothing, so an admin
  * can't force `processing` over a write it never saw. Returns the claim's
  * stamp, or null when the item moved on.
  */
@@ -43,7 +43,12 @@ export async function claimAdminRetry({
   itemId: string;
   read: { processingStatus: ProcessingStatus; processingStartedAt: Date };
 }): Promise<Date | null> {
-  const claimedAt = new Date();
+  // Strictly after the read stamp, so claiming a `processing` item always
+  // changes the compare-and-set key: a concurrent claim from the same read then
+  // matches nothing, and each claim's revert guard sees its own stamp
+  const claimedAt = new Date(
+    Math.max(Date.now(), read.processingStartedAt.getTime() + 1),
+  );
   const { count } = await client.item.updateMany({
     where: {
       id: itemId,

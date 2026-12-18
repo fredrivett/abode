@@ -99,6 +99,26 @@ describe("retry claim integration", () => {
       });
     });
 
+    test("two admin claims from the same read can't both win, even within one millisecond", async () => {
+      const { write } = await import("@/lib/db");
+      const { itemId } = await createItem("processing");
+      const read = await rowOf(itemId);
+      // Claim in the same millisecond as the stamp it read: a plain `new Date()`
+      // claim would leave the compare-and-set key unchanged
+      vi.useFakeTimers({ toFake: ["Date"], now: read.processingStartedAt });
+      try {
+        const first = await claimAdminRetry({ client: write, itemId, read });
+        expect(first?.getTime()).toBeGreaterThan(
+          read.processingStartedAt.getTime(),
+        );
+        expect(
+          await claimAdminRetry({ client: write, itemId, read }),
+        ).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test("does not force processing over a write it never saw", async () => {
       const { write } = await import("@/lib/db");
       // Another request's claim is in flight when the admin reads the item...
