@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger, tasks } from "@trigger.dev/sdk";
-import { fetchTweet } from "react-tweet/api";
+import { fetchTweet, TwitterApiError } from "react-tweet/api";
 import { translateToEnglish } from "../src/lib/ai/translate-to-english";
 import db from "../src/lib/db";
 import { pruneStaleItemDetails } from "../src/lib/item-details";
@@ -178,9 +178,19 @@ export async function handleTwitterUrl(
 
   logger.log("Fetching tweet data", { itemId, tweetId, url });
 
-  // Fetch tweet data using react-tweet/api
   // fetchTweet provides more detailed error info than getTweet
-  const result = await fetchTweet(tweetId);
+  const result = await fetchTweet(tweetId).catch((error: unknown) => {
+    // X refusing its embed endpoint (e.g. the Dec 2026 403 on every id) breaks
+    // every tweet at once, not just this one, so say "try again" and keep it
+    // retryable rather than "this site blocked us"
+    if (error instanceof TwitterApiError) {
+      throw new ProcessingFailure(
+        "source_unreachable",
+        `X syndication API returned ${error.status} for tweet ${tweetId}: ${error.message}`,
+      );
+    }
+    throw error;
+  });
 
   if (result.tombstone) {
     // X serves a tombstone to logged-out readers for deleted and protected

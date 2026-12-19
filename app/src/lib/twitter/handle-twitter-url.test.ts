@@ -1,8 +1,21 @@
-import { rehostTwitterImages } from "@app/trigger/handle-twitter-url";
-import type { Tweet } from "react-tweet/api";
+import {
+  handleTwitterUrl,
+  rehostTwitterImages,
+} from "@app/trigger/handle-twitter-url";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchTweet, type Tweet, TwitterApiError } from "react-tweet/api";
 import { describe, expect, it, vi } from "vitest";
 import type { TwitterDetails } from "@/components/twitter/types";
+import {
+  classifyFailureReason,
+  isPermanentFailure,
+} from "@/lib/items/processing-error";
 import { transformTweetData } from "@/lib/twitter/transform-tweet";
+
+vi.mock("react-tweet/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-tweet/api")>()),
+  fetchTweet: vi.fn(),
+}));
 
 const baseDetails: TwitterDetails = {
   tweetId: "1",
@@ -360,6 +373,31 @@ describe("transformTweetData", () => {
 
       expect(result.postedAt).toBeNull();
     });
+  });
+});
+
+describe("handleTwitterUrl", () => {
+  it("fails retryably as source_unreachable when X refuses the embed API", async () => {
+    vi.mocked(fetchTweet).mockRejectedValueOnce(
+      new TwitterApiError({
+        message: "Forbidden.",
+        status: 403,
+        data: { error: "Forbidden." },
+      }),
+    );
+
+    const error = await handleTwitterUrl(
+      {
+        itemId: "item",
+        userId: "user",
+        url: "https://x.com/a/status/20",
+        tweetId: "20",
+      },
+      {} as SupabaseClient,
+    ).catch((e: unknown) => e);
+
+    expect(classifyFailureReason(error)).toBe("source_unreachable");
+    expect(isPermanentFailure(error)).toBe(false);
   });
 });
 
