@@ -37,6 +37,12 @@ vi.mock("@/components/note/lazy-note-editor", () => ({
     />
   ),
 }));
+// The dialog warms the saved note's view with a fire-and-forget import; the
+// real one pulls in Tiptap, which can still be loading when this file's
+// environment is torn down and then fails the whole run
+vi.mock("@/components/note/note-detail-view", () => ({
+  NoteDetailView: () => null,
+}));
 
 /**
  * The composer card plus the dialog's draft mode, as the dashboard mounts
