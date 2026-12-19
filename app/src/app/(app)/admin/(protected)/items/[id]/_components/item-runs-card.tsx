@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import { Fragment } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TreeIndent } from "@/components/ui/tree-indent";
 import type { ItemRun } from "@/lib/trigger/item-runs";
@@ -84,46 +85,57 @@ export function ItemRunsCard({ result }: ItemRunsCardProps) {
               </thead>
               <tbody>
                 {result.runs.map((run) => (
-                  <tr key={run.id} className="border-border/60 border-t">
-                    <td className="py-2 pr-4 font-mono text-xs">
-                      <span className="flex items-center">
-                        <TreeIndent depth={run.indent} />
-                        {run.taskIdentifier}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-4">
-                      <span
-                        className={cn(
-                          "rounded px-2 py-0.5 font-medium text-xs",
-                          statusClass(run.status),
-                        )}
-                      >
-                        {run.status}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatDate(run.createdAt)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatDuration(run.durationMs)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatCost(run.costInCents)}
-                    </td>
-                    <td className="py-2">
-                      {run.href && (
-                        <a
-                          href={run.href}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                          aria-label={`Open run ${run.id} in Trigger`}
+                  <Fragment key={run.id}>
+                    <tr className="border-border/60 border-t">
+                      <td className="py-2 pr-4 font-mono text-xs">
+                        <span className="flex items-center">
+                          <TreeIndent depth={run.indent} />
+                          {run.taskIdentifier}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <span
+                          className={cn(
+                            "rounded px-2 py-0.5 font-medium text-xs",
+                            statusClass(run.status),
+                          )}
                         >
-                          <ExternalLink className="size-4" />
-                        </a>
-                      )}
-                    </td>
-                  </tr>
+                          {run.status}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-4 text-muted-foreground">
+                        {formatDate(run.createdAt)}
+                      </td>
+                      <td className="py-2 pr-4 text-muted-foreground">
+                        {formatDuration(run.durationMs)}
+                      </td>
+                      <td className="py-2 pr-4 text-muted-foreground">
+                        {formatCost(run.costInCents)}
+                      </td>
+                      <td className="py-2">
+                        {run.href && (
+                          <a
+                            href={run.href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                            aria-label={`Open run ${run.id} in Trigger`}
+                          >
+                            <ExternalLink className="size-4" />
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                    {run.error && (
+                      <tr>
+                        <td colSpan={6} className="pb-2">
+                          <pre className="whitespace-pre-wrap break-words rounded bg-destructive/10 px-2 py-1 font-mono text-destructive text-xs">
+                            {run.error}
+                          </pre>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

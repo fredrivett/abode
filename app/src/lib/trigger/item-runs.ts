@@ -30,7 +30,12 @@ export type ItemRun = {
   costInCents: number;
   /** Friendly id of the run that triggered this one, or null for a root. */
   parentRunId: string | null;
+  /** The error a failed run ended with ("Name: message"), or null. Admin-only: raw provider text */
+  error: string | null;
 };
+
+// Enough for the cause (and a provider's own explanation), short of a stack dump
+const MAX_ERROR_LENGTH = 500;
 
 /** A run positioned in the forest: `indent` 0 = a root, 1 = its child, etc. */
 export type ItemRunNode = { run: ItemRun; indent: number };
@@ -79,13 +84,24 @@ export type ItemRunsResult =
   | { state: "error" }
   | { state: "ok"; runs: ItemRun[] };
 
-/** Best-effort lookup of a run's parent id; null on any failure or if a root. */
-async function parentIdOf(runId: string): Promise<string | null> {
+/**
+ * Best-effort lookup of what the list API omits: a run's parent id and the
+ * error it failed with. Both null on any failure.
+ */
+async function detailsOf(
+  runId: string,
+): Promise<Pick<ItemRun, "parentRunId" | "error">> {
   try {
     const detail = await runs.retrieve(runId);
-    return detail.relatedRuns?.parent?.id ?? null;
+    const error = detail.error
+      ? [detail.error.name, detail.error.message]
+          .filter(Boolean)
+          .join(": ")
+          .slice(0, MAX_ERROR_LENGTH)
+      : null;
+    return { parentRunId: detail.relatedRuns?.parent?.id ?? null, error };
   } catch {
-    return null;
+    return { parentRunId: null, error: null };
   }
 }
 
@@ -104,7 +120,7 @@ export async function listItemRuns(itemId: string): Promise<ItemRunsResult> {
       limit: MAX_ITEM_RUNS,
     });
 
-    const collected: Omit<ItemRun, "parentRunId">[] = [];
+    const collected: Omit<ItemRun, "parentRunId" | "error">[] = [];
     // limit is the page size; break at MAX so auto-pagination stops after page 1
     for await (const run of page) {
       collected.push({
@@ -120,17 +136,15 @@ export async function listItemRuns(itemId: string): Promise<ItemRunsResult> {
       if (collected.length >= MAX_ITEM_RUNS) break;
     }
 
-    // The list API omits lineage, so fetch each run's parent id (best-effort,
-    // in parallel) to nest children under their root. A failed lookup just
-    // leaves that run parent-less (rendered as a root).
-    const withParents: ItemRun[] = await Promise.all(
-      collected.map(async (run) => ({
-        ...run,
-        parentRunId: await parentIdOf(run.id),
-      })),
+    // The list API omits lineage and errors, so fetch each run's details
+    // (best-effort, in parallel) to nest children under their root and show
+    // why a run failed. A failed lookup leaves that run parent-less (rendered
+    // as a root) with no error shown.
+    const detailed: ItemRun[] = await Promise.all(
+      collected.map(async (run) => ({ ...run, ...(await detailsOf(run.id)) })),
     );
 
-    return { state: "ok", runs: withParents };
+    return { state: "ok", runs: detailed };
   } catch (error) {
     log.warn({ error, itemId }, "Failed to list Trigger runs for item");
     captureServerException(error, undefined, {
