@@ -1,8 +1,10 @@
+import { APIError } from "openai";
 import { describe, expect, it } from "vitest";
 import { SafeFetchError, SsrfBlockedError } from "@/lib/http/safe-fetch";
 import {
   classifyFailureReason,
   FetchError,
+  isAiProviderOutage,
   isPermanentFailure,
   ProcessingFailure,
   reasonFromStatus,
@@ -140,5 +142,43 @@ describe("isPermanentFailure", () => {
     expect(isPermanentFailure(new Error("Failed to download image"))).toBe(
       false,
     );
+  });
+});
+
+describe("AI provider refusals", () => {
+  const openAiError = (status: number, code: string, message: string) =>
+    APIError.generate(
+      status,
+      { error: { code, message } },
+      undefined,
+      new Headers(),
+    );
+  const noCredits = openAiError(
+    429,
+    "insufficient_quota",
+    "You have no credits remaining.",
+  );
+  const rateLimited = openAiError(
+    429,
+    "rate_limit_exceeded",
+    "Rate limit reached for requests",
+  );
+  const badKey = openAiError(401, "invalid_api_key", "Incorrect API key");
+
+  it("classifies them as ai_provider_unavailable, not the source's fault", () => {
+    expect(classifyFailureReason(noCredits)).toBe("ai_provider_unavailable");
+    expect(classifyFailureReason(rateLimited)).toBe("ai_provider_unavailable");
+    expect(classifyFailureReason(badKey)).toBe("ai_provider_unavailable");
+    // A source's own 429 still blames the source
+    expect(classifyFailureReason(new FetchError(429))).toBe("source_blocked");
+  });
+
+  it("stops retrying only what a retry can't fix", () => {
+    expect(isAiProviderOutage(noCredits)).toBe(true);
+    expect(isAiProviderOutage(badKey)).toBe(true);
+    expect(isPermanentFailure(noCredits)).toBe(true);
+    // A rate limit clears by itself, so it's retried
+    expect(isAiProviderOutage(rateLimited)).toBe(false);
+    expect(isPermanentFailure(rateLimited)).toBe(false);
   });
 });
