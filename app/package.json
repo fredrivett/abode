@@ -160,5 +160,8 @@
     "storybook": "^9.1.10",
     "typescript": "5.9.3",
     "vitest": "^4.1.10"
+  },
+  "patchedDependencies": {
+    "react-tweet@3.3.1": "patches/react-tweet@3.3.1.patch"
   }
 }
