@@ -399,6 +399,24 @@ describe("handleTwitterUrl", () => {
     expect(classifyFailureReason(error)).toBe("source_unreachable");
     expect(isPermanentFailure(error)).toBe(false);
   });
+
+  it("keeps a rate limit from X permanent, like any other 429", async () => {
+    vi.mocked(fetchTweet).mockRejectedValueOnce(
+      new TwitterApiError({ message: "Rate limited", status: 429, data: {} }),
+    );
+
+    const error = await handleTwitterUrl(
+      {
+        itemId: "item",
+        userId: "user",
+        url: "https://x.com/a/status/20",
+        tweetId: "20",
+      },
+      {} as SupabaseClient,
+    ).catch((e: unknown) => e);
+
+    expect(classifyFailureReason(error)).toBe("source_blocked");
+  });
 });
 
 describe("rehostTwitterImages", () => {

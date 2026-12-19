@@ -5,7 +5,10 @@ import { fetchTweet, TwitterApiError } from "react-tweet/api";
 import { translateToEnglish } from "../src/lib/ai/translate-to-english";
 import db from "../src/lib/db";
 import { pruneStaleItemDetails } from "../src/lib/item-details";
-import { ProcessingFailure } from "../src/lib/items/processing-error";
+import {
+  ProcessingFailure,
+  reasonFromStatus,
+} from "../src/lib/items/processing-error";
 import { downloadAndStoreImage } from "../src/lib/media/rehost-image";
 import { detectPlatform, normalizeUrl } from "../src/lib/platforms";
 import {
@@ -180,12 +183,15 @@ export async function handleTwitterUrl(
 
   // fetchTweet provides more detailed error info than getTweet
   const result = await fetchTweet(tweetId).catch((error: unknown) => {
-    // X refusing its embed endpoint (e.g. the Dec 2026 403 on every id) breaks
+    // A 403 from X's embed endpoint (e.g. the Dec 2026 one on every id) breaks
     // every tweet at once, not just this one, so say "try again" and keep it
-    // retryable rather than "this site blocked us"
+    // retryable rather than "this site blocked us"; other statuses (e.g. 429)
+    // follow the usual policy
     if (error instanceof TwitterApiError) {
       throw new ProcessingFailure(
-        "source_unreachable",
+        error.status === 403
+          ? "source_unreachable"
+          : reasonFromStatus(error.status),
         `X syndication API returned ${error.status} for tweet ${tweetId}: ${error.message}`,
       );
     }
