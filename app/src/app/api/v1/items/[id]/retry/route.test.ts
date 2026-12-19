@@ -122,6 +122,12 @@ const failedImageItem = {
   sourceUrl: null as string | null,
 };
 
+// The processingStartedAt stamp the claim (an updateMany) wrote
+function claimStamp() {
+  const claim = mockItemUpdateMany.mock.calls[0]?.[0];
+  return claim.data.processingStartedAt;
+}
+
 const okGuard = {
   ok: true,
   action: "allow" as const,
@@ -403,11 +409,17 @@ describe("POST /api/v1/items/[id]/retry", () => {
       expect(res.status).toBe(429);
       expect(res.headers.get("Retry-After")).toBe("3600");
       expect(mockTrigger).not.toHaveBeenCalled();
-      // Reverts status AND the reaper clock to their pre-claim values
-      expect(mockItemUpdate).toHaveBeenCalledWith({
-        where: { id: ITEM_ID },
+      // Reverts status AND the reaper clock to their pre-claim values, only
+      // while the row still holds this request's claim
+      expect(mockItemUpdateMany).toHaveBeenLastCalledWith({
+        where: {
+          id: ITEM_ID,
+          processingStatus: "processing",
+          processingStartedAt: claimStamp(),
+        },
         data: { processingStatus: "failed", processingStartedAt: STARTED_AT },
       });
+      expect(mockItemUpdate).not.toHaveBeenCalled();
     });
 
     it("reverts to failed with enqueue_failed and returns 500 when the enqueue throws", async () => {
@@ -415,8 +427,12 @@ describe("POST /api/v1/items/[id]/retry", () => {
       const res = await call();
       expect(res.status).toBe(500);
       // Reverting to failed stamps the reason so it doesn't render as "unknown"
-      expect(mockItemUpdate).toHaveBeenLastCalledWith({
-        where: { id: ITEM_ID },
+      expect(mockItemUpdateMany).toHaveBeenLastCalledWith({
+        where: {
+          id: ITEM_ID,
+          processingStatus: "processing",
+          processingStartedAt: claimStamp(),
+        },
         data: {
           processingStatus: "failed",
           processingStartedAt: STARTED_AT,
@@ -436,15 +452,20 @@ describe("POST /api/v1/items/[id]/retry", () => {
       });
       const res = await call();
       expect(res.status).toBe(200);
-      expect(mockItemUpdate).toHaveBeenCalledWith({
-        where: { id: ITEM_ID },
+      // Compare-and-set against the state it read, not an unconditional force
+      expect(mockItemUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: ITEM_ID,
+          processingStatus: "completed",
+          processingStartedAt: STARTED_AT,
+        },
         data: {
           processingStatus: "processing",
           processingError: null,
           processingStartedAt: expect.any(Date),
         },
       });
-      expect(mockItemUpdateMany).not.toHaveBeenCalled();
+      expect(mockItemUpdate).not.toHaveBeenCalled();
       expect(mockGuard).toHaveBeenCalledWith("user_1", "reanalysis");
       expect(mockTrigger).toHaveBeenCalledWith(
         "classify-url",
@@ -469,13 +490,53 @@ describe("POST /api/v1/items/[id]/retry", () => {
       mockTrigger.mockRejectedValue(new Error("no trigger key"));
       const res = await call();
       expect(res.status).toBe(500);
-      expect(mockItemUpdate).toHaveBeenLastCalledWith({
-        where: { id: ITEM_ID },
+      // Only a revert back to failed gets enqueue_failed stamped
+      expect(mockItemUpdateMany).toHaveBeenLastCalledWith({
+        where: {
+          id: ITEM_ID,
+          processingStatus: "processing",
+          processingStartedAt: claimStamp(),
+        },
         data: {
           processingStatus: "completed",
           processingStartedAt: STARTED_AT,
         },
       });
+    });
+
+    it("retries an item that is already processing (stuck)", async () => {
+      mockHasFullAdminAccess.mockResolvedValue(true);
+      mockItemFindUnique.mockResolvedValue({
+        ...failedUrlItem,
+        processingStatus: "processing",
+      });
+      const res = await call();
+      expect(res.status).toBe(200);
+      expect(mockItemUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: ITEM_ID,
+            processingStatus: "processing",
+            processingStartedAt: STARTED_AT,
+          },
+        }),
+      );
+      expect(mockTrigger).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns a 200 no-op without triggering when the item changed since it was read", async () => {
+      mockHasFullAdminAccess.mockResolvedValue(true);
+      mockItemUpdateMany.mockResolvedValue({ count: 0 });
+      const res = await call();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        message: "Retry already in progress",
+        processingStatus: "processing",
+      });
+      expect(mockGuard).not.toHaveBeenCalled();
+      expect(mockTrigger).not.toHaveBeenCalled();
+      expect(mockItemUpdateMany).toHaveBeenCalledTimes(1);
+      expect(mockItemUpdate).not.toHaveBeenCalled();
     });
   });
 });
