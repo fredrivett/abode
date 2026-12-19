@@ -12,7 +12,11 @@ import { claimDailyReassign } from "@/lib/items/reassign-claim";
 import { createLogger } from "@/lib/logger.server";
 import { captureServerException } from "@/lib/posthog-server";
 import { createClient } from "@/lib/supabase/server";
-import { guardDailyLimit, secondsUntilUtcMidnight } from "@/lib/usage-limits";
+import {
+  guardDailyLimit,
+  secondsUntilUtcMidnight,
+  startOfUtcDay,
+} from "@/lib/usage-limits";
 
 const log = createLogger("api/v1/items/[id]/reassign");
 
@@ -83,8 +87,26 @@ async function handlePOST(
     const previousStatus = item.processingStatus;
     const previousLastReassignedAt = item.lastReassignedAt;
 
-    const claimed = await claimDailyReassign(id, user.id, isAdmin);
-    if (!claimed) {
+    const claimedAt = await claimDailyReassign({
+      itemId: id,
+      userId: user.id,
+      isAdmin,
+      expectedStatus: previousStatus,
+    });
+    if (!claimedAt) {
+      const reassignedToday =
+        !isAdmin &&
+        previousLastReassignedAt !== null &&
+        previousLastReassignedAt >= startOfUtcDay();
+      // Otherwise the item is in flight or changed since we read it
+      if (!reassignedToday) {
+        return NextResponse.json(
+          {
+            message: "This item is busy or has changed; refresh and try again",
+          },
+          { status: 409 },
+        );
+      }
       return NextResponse.json(
         { message: "You can only change an item's type once per day" },
         {
@@ -94,9 +116,16 @@ async function handlePOST(
       );
     }
 
+    // Only while the item still holds this claim: once a run has started (it
+    // advances processingStartedAt) or moved the item out of processing, the
+    // snapshot is stale and restoring it would strand or overwrite their work
     const restoreClaim = () =>
-      db.item.update({
-        where: { id },
+      db.item.updateMany({
+        where: {
+          id,
+          processingStatus: "processing",
+          processingStartedAt: claimedAt,
+        },
         data: {
           processingStatus: previousStatus,
           lastReassignedAt: previousLastReassignedAt,
