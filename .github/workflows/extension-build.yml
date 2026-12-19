@@ -94,9 +94,11 @@ jobs:
             echo "WXT_SUPABASE_ANON_KEY=$ANON_KEY"
           } > .env.production
 
-      - name: Build (production → abode.fyi)
+      # `wxt zip` builds too: .output/chrome-mv3 (unpacked) plus the zip to
+      # upload to the Chrome Web Store
+      - name: Build + zip (production → abode.fyi)
         if: success() && github.event_name != 'pull_request'
-        run: bun run build
+        run: bun run zip
 
       - name: Upload unpacked extension
         if: success() && github.event_name != 'pull_request'
@@ -104,6 +106,14 @@ jobs:
         with:
           name: abode-extension-chrome
           path: extension/.output/chrome-mv3
+          if-no-files-found: error
+
+      - name: Upload Chrome Web Store zip
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: abode-extension-chrome-store-zip
+          path: extension/.output/*-chrome.zip
           if-no-files-found: error
 
       # Explicit success() so a failed typecheck/build never runs this; the event
@@ -122,6 +132,8 @@ jobs:
             echo '3. **Load unpacked** → select the unzipped folder'
             echo ''
             echo 'Targets production (`https://www.abode.fyi`). Load-unpacked does not auto-update — re-download after a new build.'
+            echo ''
+            echo 'For a Chrome Web Store release, download **abode-extension-chrome-store-zip** and upload the zip inside it.'
           } >> "$GITHUB_STEP_SUMMARY"
 
       # PRs pass on typecheck + tests but build no artifact (secrets are gated off
