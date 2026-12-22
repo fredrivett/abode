@@ -69,7 +69,14 @@ export const analyzeMediaCoverTask = task({
       return failureHooks.onFailure(params);
     }
     reportItemFailure({ task: "analyze-media-cover", ...params });
-    await enrichFromItemText(params.payload);
+    try {
+      await enrichFromItemText(params.payload);
+    } catch (error) {
+      // Nothing else marks the item once this hook has run, so a fallback that
+      // couldn't be queued fails it (retryable) rather than leaving it
+      // processing until the reaper
+      await failureHooks.onFailure({ ...params, error });
+    }
   },
   run: async (payload: AnalyzeMediaCoverPayload) => {
     // Advance the reaper clock — this is a chained pipeline stage

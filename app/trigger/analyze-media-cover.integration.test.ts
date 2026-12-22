@@ -172,6 +172,27 @@ describe("analyze-media-cover integration", () => {
     });
   });
 
+  test("fails the item, retryably, when the text fallback can't be queued", async () => {
+    const { itemId, userId, fileKey } = await createTweet();
+    vi.mocked(tasks.trigger).mockRejectedValue(new Error("queue unavailable"));
+
+    await hooks.onFailure({
+      payload: {
+        itemId,
+        userId,
+        fileKey,
+        extraSourceText: "A passage worth keeping",
+      },
+      error: blocked(),
+    });
+
+    // Not analysis_blocked: a Retry reaches the fallback again
+    expect(await statusOf(itemId)).toEqual({
+      processingStatus: "failed",
+      processingError: "unknown",
+    });
+  });
+
   test("skips the text fallback for a cover that has since been swapped", async () => {
     const { itemId, userId } = await createTweet();
 
