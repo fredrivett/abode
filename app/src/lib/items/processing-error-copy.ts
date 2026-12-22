@@ -43,6 +43,11 @@ const COPY: Record<ProcessingErrorReason, ProcessingErrorCopy> = {
       "This document has too many pages for us to import. Try splitting it into smaller files.",
     retryable: false,
   },
+  analysis_blocked: {
+    message:
+      "We couldn't analyse this item's image: the AI model stopped partway through reading it, which can happen with a long passage of published text. Retrying won't change that. The item is saved; you can add notes yourself.",
+    retryable: false,
+  },
   unknown: {
     message: "Analysis failed. You can retry or delete the item.",
     retryable: true,
