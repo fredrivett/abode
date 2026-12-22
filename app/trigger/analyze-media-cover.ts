@@ -10,13 +10,14 @@ import {
   mirrorCoverAnalysisToItem,
   upsertMediaAnalysis,
 } from "../src/lib/items/media-analysis";
+import { classifyFailureReason } from "../src/lib/items/processing-error";
 import {
   formatStorageError,
   getMimeTypeFromFileKey,
   getSupabaseConfig,
 } from "./analyze-image";
 import type { enrichItemTask } from "./enrich-item";
-import { itemFailureHooks } from "./item-failure";
+import { itemFailureHooks, reportItemFailure } from "./item-failure";
 import { imageAnalysisQueue } from "./queues";
 
 const EMBEDDING_TOKEN_LIMIT = 8191;
@@ -30,6 +31,8 @@ type AnalyzeMediaCoverPayload = {
   extraSourceText?: string;
 };
 
+const failureHooks = itemFailureHooks("analyze-media-cover");
+
 /**
  * Analyse one media image (a multi-image item's cover) into the per-image cache
  * (item_media_analysis), mirror it into the 1-per-item surfaces that drive
@@ -42,6 +45,11 @@ type AnalyzeMediaCoverPayload = {
  * text-only enrich); for a cover swap it re-runs against the already-completed
  * item. Once no retry is left it only marks a not-yet-completed item failed, so
  * a swap or backfill can't regress a completed item.
+ *
+ * A cover the AI provider blocks (`analysis_blocked`) is stopped again on every
+ * run, so failing the item for it would leave a captured post failed for good.
+ * The item is enriched from its own text instead. Any other failure still fails
+ * the item, since a later Retry can get the cover analysed.
  */
 export const analyzeMediaCoverTask = task({
   id: "analyze-media-cover",
@@ -51,7 +59,18 @@ export const analyzeMediaCoverTask = task({
   // visual embedding).
   queue: imageAnalysisQueue,
   maxDuration: 600,
-  ...itemFailureHooks("analyze-media-cover"),
+  catchError: failureHooks.catchError,
+  onFailure: async (params: {
+    payload: AnalyzeMediaCoverPayload;
+    error: unknown;
+  }) => {
+    const blocked = classifyFailureReason(params.error) === "analysis_blocked";
+    if (!blocked || !params.payload.extraSourceText) {
+      return failureHooks.onFailure(params);
+    }
+    reportItemFailure({ task: "analyze-media-cover", ...params });
+    await enrichFromItemText(params.payload);
+  },
   run: async (payload: AnalyzeMediaCoverPayload) => {
     // Advance the reaper clock — this is a chained pipeline stage
     await markProcessingActive(payload.itemId);
@@ -170,6 +189,45 @@ async function analyseCover(payload: AnalyzeMediaCoverPayload) {
   }
 
   return { success: true, itemId, fileKey, analysed: !needsHeal };
+}
+
+/**
+ * Enrich a post from its own text when its cover's analysis was blocked.
+ * enrich-item completes the item, so a blocked image doesn't strand a post
+ * whose text was captured fine.
+ */
+async function enrichFromItemText({
+  itemId,
+  userId,
+  fileKey,
+  extraSourceText,
+}: AnalyzeMediaCoverPayload) {
+  // Same staleness guard as the run: after a cover swap or re-capture, the
+  // newer run enriches the item
+  const item = await db.item.findFirst({
+    where: { id: itemId, userId },
+    select: { coverFileKey: true },
+  });
+  if (item?.coverFileKey !== fileKey) {
+    logger.log("Cover changed since queued — skipping text fallback", {
+      itemId,
+      fileKey,
+      currentCover: item?.coverFileKey ?? null,
+    });
+    return;
+  }
+
+  logger.log("Cover analysis blocked — enriching from the item's text", {
+    itemId,
+  });
+  await tasks.trigger<typeof enrichItemTask>("enrich-item", {
+    itemId,
+    userId,
+    sourceText: truncateToTokenLimit(
+      extraSourceText ?? "",
+      EMBEDDING_TOKEN_LIMIT,
+    ),
+  });
 }
 
 /**
