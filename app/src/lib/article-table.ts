@@ -4,6 +4,13 @@
  * or block content. (Readability has already unwrapped layout tables.)
  */
 
+/** Table structure, text blocks and inline formatting; no embeds or forms. */
+const KEPT_ELEMENTS = [
+  "table, caption, colgroup, col, thead, tbody, tfoot, tr, th, td",
+  "p, div, br, hr, ul, ol, li, dl, dt, dd, blockquote, pre, h1, h2, h3, h4, h5, h6",
+  "a, img, span, b, strong, i, em, u, s, del, ins, mark, small, sub, sup, code, kbd, samp, var, abbr, cite, q, time",
+].join(", ");
+
 const KEPT_ATTRIBUTES = new Set([
   "href",
   "src",
@@ -47,10 +54,14 @@ function attachLoneWhitespace(root: Element): void {
  * Serialises a table so the reader shows its text as written. Its renderer
  * (markdown-to-jsx) parses markdown inside HTML and trims text beside tags, so
  * `__init__` would turn bold, and a blank line in a `<pre>` would end the
- * table; such characters are written as entities.
+ * table; such characters are written as entities. Elements outside
+ * `KEPT_ELEMENTS` are reduced to their text, as Turndown does elsewhere.
  */
 export function tableToMarkdownSafeHtml(table: Element): string {
   const copy = table.cloneNode(true) as Element;
+  for (const el of Array.from(copy.querySelectorAll(`:not(${KEPT_ELEMENTS})`)))
+    el.replaceWith(...Array.from(el.childNodes));
+  copy.normalize();
   attachLoneWhitespace(copy);
   for (const el of [copy, ...Array.from(copy.querySelectorAll("*"))]) {
     for (const { name } of Array.from(el.attributes)) {

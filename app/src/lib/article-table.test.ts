@@ -68,6 +68,15 @@ describe("article tables", () => {
     expect(table.querySelector("td :not(code)")).toBeNull();
   });
 
+  it("reduces embeds and unknown elements to their text", () => {
+    const table = captureAndRender(
+      `<table><tr><th>Clip</th><th>N</th></tr>
+       <tr><td>a <video src="https://media.example/x.mp4"></video><iframe src="https://www.youtube.com/embed/x"></iframe><my-tag>b</my-tag></td><td>1<audio src="https://media.example/x.mp3"></audio></td></tr></table>`,
+    );
+    expect(cellTexts(table)[1]).toEqual(["a b", "1"]);
+    expect(table.querySelector("td *")).toBeNull();
+  });
+
   it("keeps code with blank lines inside its cell", () => {
     const table = captureAndRender(
       "<table><tr><th>Example</th><th>N</th></tr><tr><td><pre><code><span>def</span> <span>a</span>:\n\n  <span>b</span></code></pre></td><td>1</td></tr></table>",
