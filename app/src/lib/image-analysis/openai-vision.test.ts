@@ -4,6 +4,10 @@ vi.mock("../embeddings", () => ({ getOpenAiClient: vi.fn() }));
 
 import { getOpenAiClient } from "../embeddings";
 import {
+  classifyFailureReason,
+  isPermanentFailure,
+} from "../items/processing-error";
+import {
   analyzeImageWithOpenAI,
   BilledVisionError,
   transcribeDocumentWithOpenAI,
@@ -23,14 +27,16 @@ const analysis = {
 const completion = ({
   finishReason = "stop",
   content = JSON.stringify(analysis),
+  refusal = null,
   completionTokens,
 }: {
-  finishReason?: "stop" | "length";
-  content?: string;
+  finishReason?: "stop" | "length" | "content_filter";
+  content?: string | null;
+  refusal?: string | null;
   completionTokens: number;
 }) => ({
   model: "gpt-4o-mini-2024-07-18",
-  choices: [{ finish_reason: finishReason, message: { content } }],
+  choices: [{ finish_reason: finishReason, message: { content, refusal } }],
   usage: {
     prompt_tokens: 800,
     completion_tokens: completionTokens,
@@ -154,14 +160,68 @@ describe("analyzeImageWithOpenAI", () => {
     });
   });
 
-  it("throws on a response that doesn't match the schema", async () => {
+  it("names the finish reason of a response that doesn't match the schema, and leaves it retryable", async () => {
     create.mockResolvedValue(
       completion({ content: '{"title":"x"}', completionTokens: 5 }),
     );
 
-    await expect(analyzeImageWithOpenAI(Buffer.from("img"))).rejects.toThrow(
-      BilledVisionError,
+    const error = await analyzeImageWithOpenAI(Buffer.from("img")).catch(
+      (e: unknown) => e,
     );
+
+    expect(error).toBeInstanceOf(BilledVisionError);
+    expect((error as BilledVisionError).message).toContain(
+      "finish_reason: stop",
+    );
+    expect(isPermanentFailure(error)).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  // What the provider's output filter leaves behind: far fewer tokens than the
+  // limit and JSON cut off mid-string (seen on an image of a book passage)
+  it("fails for good, in a single call, when the content filter cuts the response off", async () => {
+    create.mockResolvedValue(
+      completion({
+        finishReason: "content_filter",
+        content: '{"title":"Book Quote","ocrText":"You will never make a good',
+        completionTokens: 150,
+      }),
+    );
+
+    const error = await analyzeImageWithOpenAI(Buffer.from("img")).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(BilledVisionError);
+    expect((error as BilledVisionError).message).toContain("content filter");
+    expect(classifyFailureReason(error)).toBe("analysis_blocked");
+    // Permanent, so the task's failure hooks skip the second attempt
+    expect(isPermanentFailure(error)).toBe(true);
+    // And no no-OCR retry: that's for a response that ran out of tokens
+    expect(create).toHaveBeenCalledTimes(1);
+    expect((error as BilledVisionError).billed.usage.completionTokens).toBe(
+      150,
+    );
+  });
+
+  it("fails for good when the model refuses the image", async () => {
+    create.mockResolvedValue(
+      completion({
+        content: null,
+        refusal: "I can't help with that.",
+        completionTokens: 9,
+      }),
+    );
+
+    const error = await analyzeImageWithOpenAI(Buffer.from("img")).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as BilledVisionError).message).toContain(
+      "refused to analyse the image: I can't help with that.",
+    );
+    expect(classifyFailureReason(error)).toBe("analysis_blocked");
+    expect(isPermanentFailure(error)).toBe(true);
     expect(create).toHaveBeenCalledTimes(1);
   });
 
