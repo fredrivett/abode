@@ -78,3 +78,23 @@ export const Default: Story = {};
 export const Redrawn: Story = {
   args: { scrollToHighlightId: "hl-jetty" },
 };
+
+// A data table as article capture stores it, too wide for a narrow screen
+export const Table: Story = {
+  args: {
+    content: [
+      PARAGRAPHS[0],
+      `<table><thead><tr><th>Boat</th><th>Built</th><th>Home port</th><th>Crew</th><th>Catch</th></tr></thead><tbody>${[
+        ["Morning Star", "1962", "Newhaven", "4", "Mackerel, herring"],
+        ["Grey Lady", "1978", "Hastings", "3", "Sole, plaice"],
+        ["Second Wind", "1991", "Rye", "2", "Scallops"],
+      ]
+        .map(
+          ([boat, ...cells]) =>
+            `<tr><th scope="row">${boat}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`,
+        )
+        .join("")}</tbody></table>`,
+      PARAGRAPHS[2],
+    ].join("\n\n"),
+  },
+};
