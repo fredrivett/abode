@@ -40,11 +40,11 @@ const HIGHLIGHTS = [
 ];
 
 // Seed the highlights so the article never hits the network
-function withHighlights() {
+function withHighlights(highlights = HIGHLIGHTS) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
-  client.setQueryData(highlightsQueryKey(STORY_ITEM_ID), HIGHLIGHTS);
+  client.setQueryData(highlightsQueryKey(STORY_ITEM_ID), highlights);
   return client;
 }
 
@@ -59,8 +59,8 @@ const meta = {
     className: ARTICLE_PROSE_CLASS,
   },
   decorators: [
-    (Story) => (
-      <QueryClientProvider client={withHighlights()}>
+    (Story, { parameters }) => (
+      <QueryClientProvider client={withHighlights(parameters.highlights)}>
         <div className="mx-auto max-w-xl p-6">
           <Story />
         </div>
@@ -81,6 +81,7 @@ export const Redrawn: Story = {
 
 // A data table as article capture stores it, too wide for a narrow screen
 export const Table: Story = {
+  parameters: { highlights: [] },
   args: {
     content: [
       PARAGRAPHS[0],

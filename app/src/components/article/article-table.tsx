@@ -8,10 +8,14 @@ const CELL_CLASS =
 /** A table in an article's body, scrolling sideways when it's too wide. */
 export function ArticleTable(props: ComponentProps<"table">) {
   return (
-    <div
-      className={`my-8 overflow-x-auto font-serif [&_table]:my-0 ${CELL_CLASS}`}
+    // Focusable so the keyboard can scroll it: not every browser does that itself
+    <section
+      aria-label="Table"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll area needs keyboard focus
+      tabIndex={0}
+      className={`my-8 overflow-x-auto rounded-sm font-serif outline-none focus-visible:ring-2 focus-visible:ring-ring [&_table]:my-0 ${CELL_CLASS}`}
     >
       <table {...props} />
-    </div>
+    </section>
   );
 }
