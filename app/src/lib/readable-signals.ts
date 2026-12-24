@@ -19,6 +19,7 @@ import {
   flattenFigcaptions,
   tidySectionBreaks,
 } from "./article-cleanup";
+import { tableToMarkdownSafeHtml } from "./article-table";
 import { preserveSocialEmbeds } from "./html-metadata";
 
 export type ReadableSignals = {
@@ -154,6 +155,11 @@ export function extractReadableSignals(
       "svg",
       "figcaption",
     ] as unknown as (keyof HTMLElementTagNameMap)[]);
+    turndown.addRule("table", {
+      filter: "table",
+      replacement: (_content, node) =>
+        `\n\n${tableToMarkdownSafeHtml(node as Element)}\n\n`,
+    });
     const articleContent = tidySectionBreaks(
       turndown.turndown(contentBody.innerHTML),
     );
