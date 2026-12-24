@@ -144,10 +144,11 @@ export function extractReadableSignals(
       measureStructure(contentBody);
     flattenFigcaptions(contentBody);
 
-    const turndown = new TurndownService({
+    const options: TurndownService.Options = {
       headingStyle: "atx",
       codeBlockStyle: "fenced",
-    });
+    };
+    const turndown = new TurndownService(options);
     // Preserve inline SVGs (logos, icons, charts) as raw HTML in the markdown,
     // and captions so the reader can style them apart from body paragraphs.
     // Cast needed because Turndown types only include HTMLElementTagNameMap.
@@ -155,22 +156,24 @@ export function extractReadableSignals(
       "svg",
       "figcaption",
     ] as unknown as (keyof HTMLElementTagNameMap)[]);
-    // Cells touch in a table's HTML (`<td>a</td><td>b</td>`), so count its words
-    // in Turndown's text for it, where each cell stands apart
-    let tableWordCorrection = 0;
     turndown.addRule("table", {
       filter: "table",
-      replacement: (content, node) => {
-        const html = tableToMarkdownSafeHtml(node as Element);
-        tableWordCorrection += countWords(content) - countWords(html);
-        return `\n\n${html}\n\n`;
-      },
+      replacement: (_content, node) =>
+        `\n\n${tableToMarkdownSafeHtml(node as Element)}\n\n`,
     });
     const articleContent = tidySectionBreaks(
       turndown.turndown(contentBody.innerHTML),
     );
 
-    const wordCount = countWords(articleContent) + tableWordCorrection;
+    // Counted without the raw HTML kept above, whose markup isn't read as words
+    // (SVG shapes) and can run words together (`<td>a</td><td>b</td>`)
+    const plainText = new TurndownService(options).addRule("svgLabel", {
+      filter: (node) => node.nodeName.toLowerCase() === "text",
+      replacement: (label) => ` ${label} `,
+    });
+    const wordCount = countWords(
+      tidySectionBreaks(plainText.turndown(contentBody.innerHTML)),
+    );
     const readingTime = wordCount > 0 ? Math.ceil(wordCount / 200) : null;
     const preservedTweetCount = (
       articleContent.match(/\[\[TWEET:\d+\]\]/g) ?? []

@@ -53,6 +53,16 @@ describe("extractReadableSignals", () => {
     expect(signals.error).toBeUndefined();
   });
 
+  it("counts an inline SVG's labels as words, not its markup", () => {
+    const prose = `<p>${"word ".repeat(120)}</p>`;
+    const signals = extractReadableSignals(
+      `<body><article>${prose}<p>Sales: <svg viewBox="0 0 90 20" width="90"><rect x="0" y="0" width="40" height="20"></rect><text x="2" y="12">Forty percent</text><text x="50" y="12">Sixty</text></svg></p>${prose}</article></body>`,
+      "https://example.com/post",
+    );
+    expect(signals.articleContent).toContain("<rect");
+    expect(signals.wordCount).toBe(244);
+  });
+
   it("leaves error unset for a genuine no-content page", () => {
     const signals = extractReadableSignals(
       "<html><body></body></html>",
