@@ -122,6 +122,20 @@ export const HighlightedTable: Story = {
   ],
   play: async ({ canvas, canvasElement }) => {
     const table = canvas.getByRole("region", { name: "Table" });
+    // Each side is shaded only while there's more to scroll to there
+    const expectShadows = (expected: { left: string; right: string }) =>
+      waitFor(() => {
+        for (const [side, opacity] of Object.entries(expected)) {
+          expect(
+            canvasElement.querySelector(`[data-edge-shadow="${side}"]`),
+          ).toHaveStyle({ opacity });
+        }
+      });
+    await expectShadows({ left: "0", right: "1" });
+    table.scrollLeft = table.scrollWidth;
+    await expectShadows({ left: "1", right: "0" });
+    table.scrollLeft = 0;
+
     const mark = canvasElement.querySelector("mark");
     if (!mark) throw new Error("The highlight isn't marked");
     const ink = () =>
