@@ -2,12 +2,13 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import posthog from "posthog-js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { TwitterIcon } from "@/components/icons/platform-icons";
 import { Button } from "@/components/ui/button";
 import { Img } from "@/components/ui/img";
 import { LoadingEllipsis } from "@/components/ui/loading-ellipsis/loading-ellipsis";
 import { PostedDateFooter } from "@/components/ui/posted-date-footer";
+import { useCanScrollX } from "@/hooks/use-can-scroll-x";
 import { tweetImageAlt } from "@/lib/twitter/image-alt";
 import { twitterImageSrc } from "@/lib/twitter/image-src";
 import { parseTweetText } from "@/lib/twitter/parse-tweet-text";
@@ -245,25 +246,7 @@ function MediaCarousel({
   children: React.ReactNode;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const [canScroll, setCanScroll] = useState({ back: false, forward: false });
-
-  const updateCanScroll = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    setCanScroll({
-      back: el.scrollLeft > 1,
-      forward: el.scrollLeft < el.scrollWidth - el.clientWidth - 1,
-    });
-  }, []);
-
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    updateCanScroll();
-    const observer = new ResizeObserver(updateCanScroll);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [updateCanScroll]);
+  const { canScroll, updateCanScroll } = useCanScrollX(scrollerRef);
 
   // Scroll to the previous/next item's snap point (its left edge on the tweet's)
   const step = (direction: 1 | -1) => {

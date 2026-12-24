@@ -2,6 +2,7 @@
 
 import Markdown from "markdown-to-jsx";
 import { type ReactNode, useEffect, useRef } from "react";
+import { ArticleTable } from "@/components/article/article-table";
 import {
   INK_MARK_CLASS,
   useHighlightInk,
@@ -138,6 +139,7 @@ export function ReadOnlyArticle({
           options={{
             overrides: {
               p: TweetParagraph,
+              table: ArticleTable,
             },
           }}
         >

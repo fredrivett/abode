@@ -24,6 +24,7 @@ import {
   useDeleteHighlight,
   useItemHighlights,
 } from "@/lib/highlights/use-highlights";
+import { ArticleTable } from "./article-table";
 import { INK_MARK_CLASS, useHighlightInk } from "./highlight-ink";
 import { TweetEmbed } from "./tweet-embed";
 
@@ -422,6 +423,7 @@ export function HighlightableArticle({
             options={{
               overrides: {
                 p: TweetParagraph,
+                table: ArticleTable,
               },
             }}
           >

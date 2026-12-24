@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expect, waitFor } from "storybook/test";
 import { highlightsQueryKey } from "@/lib/highlights/use-highlights";
 import { ARTICLE_PROSE_CLASS } from "./article-prose";
 import { HighlightableArticle } from "./highlightable-article";
@@ -16,8 +17,8 @@ const CONTENT = PARAGRAPHS.join("\n\n");
 // The rendered paragraphs sit side by side in the article's text
 const TEXT = PARAGRAPHS.join("");
 
-function highlight(id: string, text: string) {
-  const startOffset = TEXT.indexOf(text);
+function highlight(id: string, text: string, within = TEXT) {
+  const startOffset = within.indexOf(text);
   return {
     id,
     itemId: STORY_ITEM_ID,
@@ -40,11 +41,11 @@ const HIGHLIGHTS = [
 ];
 
 // Seed the highlights so the article never hits the network
-function withHighlights() {
+function withHighlights(highlights = HIGHLIGHTS) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
-  client.setQueryData(highlightsQueryKey(STORY_ITEM_ID), HIGHLIGHTS);
+  client.setQueryData(highlightsQueryKey(STORY_ITEM_ID), highlights);
   return client;
 }
 
@@ -59,8 +60,8 @@ const meta = {
     className: ARTICLE_PROSE_CLASS,
   },
   decorators: [
-    (Story) => (
-      <QueryClientProvider client={withHighlights()}>
+    (Story, { parameters }) => (
+      <QueryClientProvider client={withHighlights(parameters.highlights)}>
         <div className="mx-auto max-w-xl p-6">
           <Story />
         </div>
@@ -77,4 +78,84 @@ export const Default: Story = {};
 // Jumping to a highlight sweeps its ink in again, line by line, and lets it dry
 export const Redrawn: Story = {
   args: { scrollToHighlightId: "hl-jetty" },
+};
+
+// A data table as article capture stores it, too wide for a narrow screen
+export const Table: Story = {
+  parameters: { highlights: [] },
+  args: {
+    content: [
+      PARAGRAPHS[0],
+      `<table><thead><tr><th>Boat</th><th>Built</th><th>Home port</th><th>Crew</th><th>Catch</th></tr></thead><tbody>${[
+        ["Morning Star", "1962", "Newhaven", "4", "Mackerel, herring"],
+        ["Grey Lady", "1978", "Hastings", "3", "Sole, plaice"],
+        ["Second Wind", "1991", "Rye", "2", "Scallops"],
+      ]
+        .map(
+          ([boat, ...cells]) =>
+            `<tr><th scope="row">${boat}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`,
+        )
+        .join("")}</tbody></table>`,
+      PARAGRAPHS[2],
+    ].join("\n\n"),
+  },
+};
+
+// Ink follows its text as the table scrolls, and is cut off where the table is
+export const HighlightedTable: Story = {
+  args: Table.args,
+  parameters: {
+    highlights: [
+      highlight(
+        "hl-table",
+        "Newhaven",
+        `${PARAGRAPHS[0]}BoatBuiltHome portCrewCatchMorning Star1962Newhaven`,
+      ),
+    ],
+  },
+  decorators: [
+    (Story) => (
+      <div className="w-48">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvas, canvasElement }) => {
+    const table = canvas.getByRole("region", { name: "Table" });
+    // Each side is shaded only while there's more to scroll to there
+    const expectShadows = (expected: { left: string; right: string }) =>
+      waitFor(() => {
+        for (const [side, opacity] of Object.entries(expected)) {
+          expect(
+            canvasElement.querySelector(`[data-edge-shadow="${side}"]`),
+          ).toHaveStyle({ opacity });
+        }
+      });
+    await expectShadows({ left: "0", right: "1" });
+    table.scrollLeft = table.scrollWidth;
+    await expectShadows({ left: "1", right: "0" });
+    table.scrollLeft = 0;
+
+    const mark = canvasElement.querySelector("mark");
+    if (!mark) throw new Error("The highlight isn't marked");
+    const ink = () =>
+      canvasElement.querySelector("[data-ink-id]")?.getBoundingClientRect();
+
+    // Scrolled so the word is fully in view, then half out of it
+    const { left } = table.getBoundingClientRect();
+    const toStart = mark.getBoundingClientRect().left - left;
+    table.scrollLeft = toStart - 20;
+    await waitFor(() =>
+      expect(
+        Math.abs((ink()?.left ?? 0) - mark.getBoundingClientRect().left),
+      ).toBeLessThan(6),
+    );
+    table.scrollLeft = toStart + mark.getBoundingClientRect().width / 2;
+    await waitFor(() => {
+      expect(Math.abs((ink()?.left ?? 0) - left)).toBeLessThan(6);
+      expect(
+        Math.abs((ink()?.right ?? 0) - mark.getBoundingClientRect().right),
+      ).toBeLessThan(6);
+    });
+  },
 };
