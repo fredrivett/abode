@@ -43,6 +43,17 @@ describe("article tables", () => {
     expect(table.getAttributeNames()).toEqual([]);
   });
 
+  it("counts the words of each cell separately", () => {
+    const wordCountWith = (table: string) =>
+      extractReadableSignals(
+        `<body><article>${PROSE}${table}${PROSE}</article></body>`,
+        "https://example.com/post",
+      ).wordCount;
+    const table =
+      '<table><tr><th>Boat</th><th>Home port</th></tr><tr><td><a href="/x">Grey</a> <b>Lady</b></td><td>Rye</td></tr></table>';
+    expect(wordCountWith(table) - wordCountWith("")).toBe(6);
+  });
+
   it("shows cell text that looks like markdown as written", () => {
     const texts = [
       "__init__",

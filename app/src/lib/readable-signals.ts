@@ -155,16 +155,22 @@ export function extractReadableSignals(
       "svg",
       "figcaption",
     ] as unknown as (keyof HTMLElementTagNameMap)[]);
+    // Cells touch in a table's HTML (`<td>a</td><td>b</td>`), so count its words
+    // in Turndown's text for it, where each cell stands apart
+    let tableWordCorrection = 0;
     turndown.addRule("table", {
       filter: "table",
-      replacement: (_content, node) =>
-        `\n\n${tableToMarkdownSafeHtml(node as Element)}\n\n`,
+      replacement: (content, node) => {
+        const html = tableToMarkdownSafeHtml(node as Element);
+        tableWordCorrection += countWords(content) - countWords(html);
+        return `\n\n${html}\n\n`;
+      },
     });
     const articleContent = tidySectionBreaks(
       turndown.turndown(contentBody.innerHTML),
     );
 
-    const wordCount = countWords(articleContent);
+    const wordCount = countWords(articleContent) + tableWordCorrection;
     const readingTime = wordCount > 0 ? Math.ceil(wordCount / 200) : null;
     const preservedTweetCount = (
       articleContent.match(/\[\[TWEET:\d+\]\]/g) ?? []
