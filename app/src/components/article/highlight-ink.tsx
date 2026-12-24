@@ -38,11 +38,16 @@ function measure(container: HTMLElement): Map<string, InkLine[]> {
     const id = mark.dataset.highlightId;
     if (!id) continue;
     const rects = rectsById.get(id) ?? [];
+    // The ink layer sits outside any scroll area, so cut strokes off at its edges
+    const area = mark.closest("[data-scroll-area]")?.getBoundingClientRect();
     for (const r of mark.getClientRects()) {
+      const left = Math.max(r.left, area?.left ?? r.left);
+      const right = Math.min(r.right, area?.right ?? r.right);
+      if (right <= left) continue;
       rects.push({
-        left: r.left - origin.left,
+        left: left - origin.left,
         top: r.top - origin.top,
-        width: r.width,
+        width: right - left,
         height: r.height,
       });
     }
@@ -76,7 +81,8 @@ function measure(container: HTMLElement): Map<string, InkLine[]> {
  * wet, and lets it dry lighter.
  *
  * Call it after the effect that wraps highlights in `<mark>`s: it measures
- * those marks when `highlights` changes, and again when the container resizes.
+ * those marks when `highlights` changes, and again when the container resizes or
+ * a `data-scroll-area` inside it scrolls.
  * Render `inkLayer` as a sibling of the container inside a `relative isolate`
  * wrapper with no padding.
  */
@@ -115,8 +121,16 @@ export function useHighlightInk({
     update();
     const observer = new ResizeObserver(update);
     observer.observe(container);
+    // Scroll events don't bubble, so catch a wide table's on the way down
+    container.addEventListener("scroll", update, {
+      capture: true,
+      passive: true,
+    });
     void document.fonts?.ready.then(update);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      container.removeEventListener("scroll", update, { capture: true });
+    };
   }, [containerRef, highlightsKey]);
 
   const drawHighlight = useCallback((id: string) => {

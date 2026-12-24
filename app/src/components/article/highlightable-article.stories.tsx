@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expect, waitFor } from "storybook/test";
 import { highlightsQueryKey } from "@/lib/highlights/use-highlights";
 import { ARTICLE_PROSE_CLASS } from "./article-prose";
 import { HighlightableArticle } from "./highlightable-article";
@@ -16,8 +17,8 @@ const CONTENT = PARAGRAPHS.join("\n\n");
 // The rendered paragraphs sit side by side in the article's text
 const TEXT = PARAGRAPHS.join("");
 
-function highlight(id: string, text: string) {
-  const startOffset = TEXT.indexOf(text);
+function highlight(id: string, text: string, within = TEXT) {
+  const startOffset = within.indexOf(text);
   return {
     id,
     itemId: STORY_ITEM_ID,
@@ -97,5 +98,50 @@ export const Table: Story = {
         .join("")}</tbody></table>`,
       PARAGRAPHS[2],
     ].join("\n\n"),
+  },
+};
+
+// Ink follows its text as the table scrolls, and is cut off where the table is
+export const HighlightedTable: Story = {
+  args: Table.args,
+  parameters: {
+    highlights: [
+      highlight(
+        "hl-table",
+        "Newhaven",
+        `${PARAGRAPHS[0]}BoatBuiltHome portCrewCatchMorning Star1962Newhaven`,
+      ),
+    ],
+  },
+  decorators: [
+    (Story) => (
+      <div className="w-48">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvas, canvasElement }) => {
+    const table = canvas.getByRole("region", { name: "Table" });
+    const mark = canvasElement.querySelector("mark");
+    if (!mark) throw new Error("The highlight isn't marked");
+    const ink = () =>
+      canvasElement.querySelector("[data-ink-id]")?.getBoundingClientRect();
+
+    // Scrolled so the word is fully in view, then half out of it
+    const { left } = table.getBoundingClientRect();
+    const toStart = mark.getBoundingClientRect().left - left;
+    table.scrollLeft = toStart - 20;
+    await waitFor(() =>
+      expect(
+        Math.abs((ink()?.left ?? 0) - mark.getBoundingClientRect().left),
+      ).toBeLessThan(6),
+    );
+    table.scrollLeft = toStart + mark.getBoundingClientRect().width / 2;
+    await waitFor(() => {
+      expect(Math.abs((ink()?.left ?? 0) - left)).toBeLessThan(6);
+      expect(
+        Math.abs((ink()?.right ?? 0) - mark.getBoundingClientRect().right),
+      ).toBeLessThan(6);
+    });
   },
 };
