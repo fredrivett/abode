@@ -699,6 +699,21 @@ describe("classifyUrlTask — Amazon blocks the page", () => {
   });
 
   it.each([BOOK_PAGE, MUG_PAGE])(
+    "retries when the image of %s can't be stored",
+    async (page) => {
+      amazonBlocks({ page });
+      mockUpload.mockResolvedValue({ error: new Error("storage down") });
+
+      const error = await save().catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ reason: "source_unreachable" });
+      expect(hooks.catchError({ error })).toBeUndefined();
+      expect(mockItemUpdate).not.toHaveBeenCalled();
+      expect(mockDeleteReplaced).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([BOOK_PAGE, MUG_PAGE])(
     "fetches the image of %s once",
     async (page) => {
       amazonBlocks({ page });

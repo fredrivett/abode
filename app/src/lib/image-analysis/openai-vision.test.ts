@@ -191,10 +191,10 @@ describe("identifyProductFromImage", () => {
     });
   });
 
-  it("treats a blank title as no title", async () => {
+  it("treats a blank title as no title, keeping the authors", async () => {
     create.mockResolvedValue(
       completion({
-        content: '{"title":" ","authors":[]}',
+        content: '{"title":" ","authors":["Chip Heath"]}',
         completionTokens: 5,
       }),
     );
@@ -203,7 +203,7 @@ describe("identifyProductFromImage", () => {
       Buffer.from("img"),
       "image/jpeg",
     );
-    expect(product.title).toBeNull();
+    expect(product).toEqual({ title: null, authors: ["Chip Heath"] });
   });
 
   it("carries the billed usage when the response is unusable", async () => {

@@ -1153,7 +1153,10 @@ async function handleBookUrl(
   userId: string,
   bookMeta: BookMetadata,
   supabase: SupabaseClient,
-  /** The cover's bytes, when the caller already fetched them */
+  /**
+   * The cover's bytes, from a caller that has little else to save: failing to
+   * store them fails the attempt, to be retried, rather than dropping the cover
+   */
   prefetchedCover?: FetchedImage | null,
 ) {
   // Download the cover image (single og:image, like articles)
@@ -1178,6 +1181,8 @@ async function handleBookUrl(
         height: result.height,
       };
       logger.log("Book cover stored", { itemId, coverFileKey: result.fileKey });
+    } else if (prefetchedCover) {
+      throw new ProcessingFailure(result.reason, "Failed to store book cover");
     }
   }
 
@@ -1284,7 +1289,7 @@ async function handleProductUrl(
   productMeta: ProductMetadata,
   candidates: ProductImageCandidate[],
   supabase: SupabaseClient,
-  /** One candidate's bytes, when the caller already fetched them */
+  /** The only candidate's bytes; required to be stored, as in handleBookUrl */
   prefetchedImage?: FetchedImage | null,
 ) {
   logger.log("Product image candidates extracted", {
@@ -1410,6 +1415,13 @@ async function handleProductUrl(
       url: string;
     } => r !== null,
   );
+
+  if (prefetchedImage && storedImages.length === 0) {
+    throw new ProcessingFailure(
+      "source_unreachable",
+      "Failed to store product image",
+    );
+  }
 
   logger.log("Product images stored", {
     itemId,
