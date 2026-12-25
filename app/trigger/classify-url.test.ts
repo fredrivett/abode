@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The classify-url task pulls in db, Supabase, the Trigger SDK, network fetches
 // and every kind-specific handler. We mock the side-effecting edges and keep the
@@ -23,6 +23,10 @@ const {
   mockHandleTwitterArticle,
   mockHandleInstagramUrl,
   mockHandlePdfUrl,
+  mockItemFind,
+  mockBookUpsert,
+  mockLookupBook,
+  mockIdentifyProduct,
 } = vi.hoisted(() => ({
   mockSafeFetch: vi.fn(),
   mockUpload: vi.fn(),
@@ -39,6 +43,10 @@ const {
   mockHandleTwitterArticle: vi.fn(),
   mockHandleInstagramUrl: vi.fn(),
   mockHandlePdfUrl: vi.fn(),
+  mockItemFind: vi.fn(),
+  mockBookUpsert: vi.fn(),
+  mockLookupBook: vi.fn(),
+  mockIdentifyProduct: vi.fn(),
 }));
 
 // task() returns its config so `classifyUrlTask.run(payload)` is the real run fn.
@@ -58,9 +66,13 @@ vi.mock("@supabase/supabase-js", () => ({
 
 vi.mock("../src/lib/db", () => ({
   default: {
-    item: { update: mockItemUpdate, updateMany: mockItemUpdateMany },
+    item: {
+      update: mockItemUpdate,
+      updateMany: mockItemUpdateMany,
+      findUniqueOrThrow: mockItemFind,
+    },
     itemArticleDetails: { upsert: mockArticleUpsert },
-    itemBookDetails: { upsert: vi.fn() },
+    itemBookDetails: { upsert: mockBookUpsert },
     itemProductDetails: { upsert: vi.fn() },
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn({ item: { update: mockItemUpdate } }),
@@ -87,6 +99,18 @@ vi.mock("../src/lib/item-details", () => ({
 
 vi.mock("../src/lib/posthog-server", () => ({
   captureServerException: vi.fn(),
+  getPostHogClient: () => null,
+}));
+
+vi.mock("../src/lib/books/open-library", () => ({
+  lookupOpenLibraryBook: mockLookupBook,
+}));
+
+vi.mock("../src/lib/image-analysis/openai-vision", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../src/lib/image-analysis/openai-vision")
+  >()),
+  identifyProductFromImage: mockIdentifyProduct,
 }));
 
 vi.mock("../src/lib/ai/generate-tags-from-content", () => ({
@@ -472,6 +496,204 @@ describe("classifyUrlTask — book and product enrichment", () => {
     const [taskId, payload] = mockTrigger.mock.calls[0];
     expect(taskId).toBe("enrich-item");
     expect(payload.sourceText).toContain("Dune");
+  });
+});
+
+describe("classifyUrlTask — Amazon blocks the page", () => {
+  const SHORT_LINK = "https://amzn.eu/d/abc123";
+  const BOOK_PAGE = "https://www.amazon.co.uk/dp/1847940323?ref=share";
+  const KINDLE_PAGE =
+    "https://www.amazon.co.uk/Switch-change-things-ebook/dp/B005TKD512";
+  const MUG_PAGE = "https://www.amazon.co.uk/dp/B09XS7JWHH";
+
+  // Amazon's answer for an ASIN it has no image for
+  const PLACEHOLDER = imageResponse("placeholder", "image/gif");
+  // A 2×3 PNG header is all image-size reads
+  const COVER_BYTES = Buffer.from(PNG_1x1);
+  COVER_BYTES.writeUInt32BE(2, 16);
+  COVER_BYTES.writeUInt32BE(3, 20);
+
+  /** Every page request lands on `page` and is refused with `status` */
+  function amazonBlocks({
+    page,
+    status = 503,
+    image = imageResponse("cover", "image/png", COVER_BYTES),
+  }: {
+    page: string;
+    status?: number;
+    image?: ReturnType<typeof imageResponse>;
+  }) {
+    mockSafeFetch.mockImplementation(async (url: string) =>
+      url.includes("ssl-images-amazon.com/images/P/")
+        ? image
+        : {
+            ok: status < 300,
+            status,
+            url: page,
+            headers: { get: () => "text/html" },
+            text: async () => "<html><body>challenge</body></html>",
+          },
+    );
+  }
+
+  const save = (extra: object = {}) =>
+    run({ itemId: "item_1", userId: "user_1", url: SHORT_LINK, ...extra });
+  const savedItem = () => mockItemUpdate.mock.calls[0][0].data;
+  const savedBook = () => mockBookUpsert.mock.calls[0][0].create;
+
+  beforeEach(() => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    mockItemFind.mockResolvedValue({
+      processingStatus: "processing",
+      title: null,
+      description: null,
+    });
+    mockLookupBook.mockResolvedValue(null);
+    mockIdentifyProduct.mockResolvedValue({
+      product: { title: "Read Off The Cover", authors: ["Cover Author"] },
+      usage: { promptTokens: 1, completionTokens: 1 },
+      model: "gpt-4o-mini",
+    });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("saves a print book from its cover and Open Library", async () => {
+    amazonBlocks({ page: BOOK_PAGE });
+    mockLookupBook.mockResolvedValue({
+      title: "Switch",
+      authors: ["Chip Heath", "Dan Heath"],
+      publisher: "Random House",
+      publishedAt: null,
+      pageCount: 320,
+    });
+
+    await save();
+
+    expect(mockLookupBook).toHaveBeenCalledWith("1847940323");
+    expect(savedItem()).toMatchObject({ kind: "book", title: "Switch" });
+    expect(savedItem().coverFileKey).toMatch(/^user_1\//);
+    expect(savedBook()).toMatchObject({
+      authors: ["Chip Heath", "Dan Heath"],
+      isbn: "1847940323",
+      pageCount: 320,
+      domain: "amazon.co.uk",
+    });
+    // Open Library named it, so there's nothing to pay OpenAI for
+    expect(mockIdentifyProduct).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has no record", () => mockLookupBook.mockResolvedValue(null)],
+    ["is down", () => mockLookupBook.mockRejectedValue(new Error("503"))],
+  ])("reads the cover when Open Library %s", async (_, arrange) => {
+    amazonBlocks({ page: BOOK_PAGE });
+    arrange();
+
+    await save();
+
+    expect(savedItem()).toMatchObject({
+      kind: "book",
+      title: "Read Off The Cover",
+    });
+    expect(savedBook().authors).toEqual(["Cover Author"]);
+  });
+
+  it("doesn't save a bot challenge as the page", async () => {
+    amazonBlocks({ page: BOOK_PAGE, status: 202 });
+
+    await save();
+
+    expect(savedItem()).toMatchObject({
+      kind: "book",
+      title: "Read Off The Cover",
+    });
+  });
+
+  it("titles a Kindle book from its link when the cover can't be read", async () => {
+    amazonBlocks({ page: KINDLE_PAGE });
+    mockIdentifyProduct.mockRejectedValue(new Error("no credits"));
+
+    await save();
+
+    expect(savedItem()).toMatchObject({
+      kind: "book",
+      title: "Switch change things",
+    });
+    expect(mockLookupBook).not.toHaveBeenCalled();
+  });
+
+  it("saves the cover alone when OpenAI isn't configured", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    amazonBlocks({ page: BOOK_PAGE });
+
+    await save();
+
+    expect(mockIdentifyProduct).not.toHaveBeenCalled();
+    expect(savedItem()).toMatchObject({ kind: "book", title: null });
+    expect(savedItem().coverFileKey).toMatch(/^user_1\//);
+  });
+
+  it("saves anything else as a product named from its image", async () => {
+    amazonBlocks({ page: MUG_PAGE });
+    mockIdentifyProduct.mockResolvedValue({
+      product: { title: "Blue Mug", authors: [] },
+      usage: { promptTokens: 1, completionTokens: 1 },
+      model: "gpt-4o-mini",
+    });
+
+    await save();
+
+    expect(savedItem()).toMatchObject({ kind: "product", title: "Blue Mug" });
+    expect(savedItem().coverFileKey).toMatch(/^user_1\//);
+  });
+
+  it("changes the type of a saved item, keeping what it already knew", async () => {
+    amazonBlocks({ page: MUG_PAGE });
+    mockItemFind.mockResolvedValue({
+      processingStatus: "processing",
+      title: "Switch (Kindle)",
+      description: "From the full page",
+    });
+
+    await save({ forcedKind: "book" });
+
+    expect(savedItem()).toMatchObject({
+      kind: "book",
+      title: "Switch (Kindle)",
+      description: "From the full page",
+    });
+  });
+
+  it("doesn't rewrite an already captured item on a background re-run", async () => {
+    amazonBlocks({ page: BOOK_PAGE });
+    mockItemFind.mockResolvedValue({
+      processingStatus: "completed",
+      title: "Switch",
+      description: "From the full page",
+    });
+
+    await expect(save()).rejects.toMatchObject({ reason: "source_blocked" });
+    expect(mockItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it("fails as blocked, without a retry, when nothing identifies the product", async () => {
+    // The 1×1 placeholder must not become the item's cover
+    amazonBlocks({ page: MUG_PAGE, image: PLACEHOLDER });
+
+    const error = await save().catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ reason: "source_blocked" });
+    expect(hooks.catchError({ error })).toEqual({ skipRetrying: true });
+    expect(mockItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it("leaves a missing Amazon page and another site's 503 as they were", async () => {
+    amazonBlocks({ page: BOOK_PAGE, status: 404 });
+    await expect(save()).rejects.toMatchObject({ status: 404 });
+
+    amazonBlocks({ page: "https://shop.example.com/dp/1847940323" });
+    await expect(save()).rejects.toMatchObject({ status: 503 });
+    expect(mockItemUpdate).not.toHaveBeenCalled();
   });
 });
 

@@ -7,23 +7,33 @@ import { imageSize } from "image-size";
 import { truncateToTokenLimit } from "../src/lib/ai/generate-tags-from-content";
 import { isJevConfigured, judgeArticleVsWebpage } from "../src/lib/ai/jev";
 import { recordAiUsage } from "../src/lib/ai-costs/record-ai-usage";
+import { lookupOpenLibraryBook } from "../src/lib/books/open-library";
 import { classifyItemKind } from "../src/lib/classify-item-kind";
 import db from "../src/lib/db";
 import {
   isCapturedPdfViewer,
   isPdfContent,
 } from "../src/lib/documents/pdf-url";
+import { isOpenAiConfigured } from "../src/lib/embeddings";
+import { withExternalService } from "../src/lib/external-service";
 import {
   type BookMetadata,
   extractAllProductImageCandidates,
   extractArticleMetadata,
+  extractDomain,
   extractFaviconUrl,
   hasArticleStructuredData,
+  isAmazonUrl,
   type ProductImageCandidate,
   type ProductMetadata,
+  parseAmazonProductLink,
 } from "../src/lib/html-metadata";
 import { safeFetch } from "../src/lib/http/safe-fetch";
 import { selectProductImagesWithLLM } from "../src/lib/image-analysis/openai-product-image-filter";
+import {
+  BilledVisionError,
+  identifyProductFromImage,
+} from "../src/lib/image-analysis/openai-vision";
 import { pruneStaleItemDetails } from "../src/lib/item-details";
 import type { ForcibleKind } from "../src/lib/item-kind-reassignment";
 import { markProcessingActive } from "../src/lib/items/mark-processing-active";
@@ -35,6 +45,10 @@ import {
 } from "../src/lib/items/processing-error";
 import { imageExtForContentType } from "../src/lib/media/rehost-image";
 import { detectPlatform } from "../src/lib/platforms";
+import {
+  captureServerException,
+  getPostHogClient,
+} from "../src/lib/posthog-server";
 import {
   extractReadableSignals,
   type ReadableSignals,
@@ -515,8 +529,36 @@ export const classifyUrlTask = task({
           },
         });
 
+        // Amazon refuses datacentre IPs with a 503, or a 202 whose body is a bot
+        // challenge, so there they're a block rather than an outage or a page
+        const { status } = response;
+        if (
+          isAmazonUrl(response.url) &&
+          (status === 503 ||
+            status === 202 ||
+            reasonFromStatus(status) === "source_blocked")
+        ) {
+          logger.warn("Amazon blocked the page fetch", {
+            itemId,
+            url: response.url,
+            status,
+          });
+          const captured = await captureBlockedAmazonProduct({
+            itemId,
+            userId,
+            url: response.url,
+            forcedKind,
+            supabase,
+          });
+          if (captured) return captured;
+          throw new ProcessingFailure(
+            "source_blocked",
+            `Amazon blocked the page fetch: ${status}`,
+          );
+        }
+
         if (!response.ok) {
-          throw new FetchError(response.status, fetchUrl);
+          throw new FetchError(status, fetchUrl);
         }
 
         // The GET follows redirects (amzn.eu → amazon.co.uk, bit.ly, etc.) —
@@ -918,6 +960,171 @@ async function handleImageUrl(
     kind: "image" as const,
     fileKey: imageResult.fileKey,
   };
+}
+
+/**
+ * Save an Amazon product whose page we were refused, from what we can still
+ * reach: its image (served by ASIN from Amazon's image host), Open Library for a
+ * book's details, and the image itself for a name when that has none.
+ *
+ * Returns null when it can't do better than the item's current state, leaving
+ * the caller to fail the run as blocked.
+ */
+async function captureBlockedAmazonProduct({
+  itemId,
+  userId,
+  url,
+  forcedKind,
+  supabase,
+}: {
+  itemId: string;
+  userId: string;
+  url: string;
+  forcedKind: ForcibleKind | undefined;
+  supabase: SupabaseClient;
+}) {
+  const link = parseAmazonProductLink(url);
+  if (!link || forcedKind === "article" || forcedKind === "webpage") {
+    return null;
+  }
+
+  const item = await db.item.findUniqueOrThrow({
+    where: { id: itemId, userId },
+    select: { processingStatus: true, title: true, description: true },
+  });
+  // A background re-run of an item we already captured, likely from the full page
+  if (item.processingStatus === "completed") return null;
+
+  const imageUrl = `https://images-na.ssl-images-amazon.com/images/P/${link.asin}.jpg`;
+  const fetched = await fetchImageBuffer(imageUrl);
+  // An ASIN without an image gets a 1×1 placeholder, not a 404
+  const image = fetched.ok && fetched.width > 1 ? fetched : null;
+
+  const book = link.isbn
+    ? await lookupOpenLibraryBook(link.isbn).catch((error) => {
+        logger.warn("Open Library lookup failed", { itemId, error });
+        captureServerException(error, userId, {
+          source: "classify-url:open-library",
+          itemId,
+        });
+        return null;
+      })
+    : null;
+  const identified =
+    image && !book ? await identifyFromImage({ image, itemId, userId }) : null;
+
+  const foundTitle = book?.title ?? identified?.title ?? link.slugTitle;
+  if (!image && !foundTitle) return null;
+
+  const isBook = forcedKind ? forcedKind === "book" : link.isBook;
+  getPostHogClient()?.capture({
+    distinctId: userId,
+    event: "blocked_amazon_link_captured",
+    properties: {
+      item_id: itemId,
+      kind: isBook ? "book" : "product",
+      has_image: !!image,
+      title_source: book
+        ? "open_library"
+        : identified?.title
+          ? "image"
+          : link.slugTitle
+            ? "link"
+            : null,
+    },
+  });
+
+  const shared = {
+    // Changing an item's type re-runs this: keep what an earlier capture found
+    title: item.title ?? foundTitle,
+    description: item.description,
+    domain: extractDomain(url),
+    ogImage: image ? imageUrl : null,
+  };
+  if (isBook) {
+    return await handleBookUrl(
+      itemId,
+      userId,
+      {
+        ...shared,
+        authors: book?.authors ?? identified?.authors ?? [],
+        isbn: link.isbn,
+        publisher: book?.publisher ?? null,
+        publishedAt: book?.publishedAt ?? null,
+        pageCount: book?.pageCount ?? null,
+      },
+      supabase,
+    );
+  }
+  return await handleProductUrl(
+    itemId,
+    userId,
+    {
+      ...shared,
+      price: null,
+      currency: null,
+      brand: null,
+      availability: null,
+      imageUrls: image ? [imageUrl] : [],
+    },
+    image ? [{ url: imageUrl, source: "og" }] : [],
+    supabase,
+  );
+}
+
+/** Name a product from its image, or null without OpenAI or when it fails */
+async function identifyFromImage({
+  image,
+  itemId,
+  userId,
+}: {
+  image: ImageBuffer;
+  itemId: string;
+  userId: string;
+}) {
+  const recordUsage = ({
+    model,
+    usage,
+  }: {
+    model: string;
+    usage: { promptTokens: number; completionTokens: number };
+  }) =>
+    recordAiUsage({
+      userId,
+      itemId,
+      provider: "openai",
+      operation: "vision_analysis",
+      model,
+      inputTokens: usage.promptTokens,
+      outputTokens: usage.completionTokens,
+      source: "ingestion",
+    });
+
+  return withExternalService({
+    isConfigured: isOpenAiConfigured,
+    run: async () => {
+      const result = await identifyProductFromImage(
+        image.buffer,
+        image.contentType,
+      );
+      recordUsage(result);
+      return result.product;
+    },
+    onSkip: () => null,
+    onError: (error) => {
+      // An unusable response was still billed
+      if (error instanceof BilledVisionError) recordUsage(error.billed);
+      logger.warn("Couldn't name the product from its image", {
+        itemId,
+        error,
+      });
+      captureServerException(error, userId, {
+        source: "classify-url:product-image",
+        itemId,
+      });
+      return null;
+    },
+  });
 }
 
 const MAX_PRODUCT_IMAGES = 8;
