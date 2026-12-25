@@ -547,6 +547,7 @@ describe("classifyUrlTask — Amazon blocks the page", () => {
       processingStatus: "processing",
       title: null,
       description: null,
+      coverFileKey: null,
     });
     mockLookupBook.mockResolvedValue(null);
     mockIdentifyProduct.mockResolvedValue({
@@ -663,6 +664,54 @@ describe("classifyUrlTask — Amazon blocks the page", () => {
       description: "From the full page",
     });
   });
+
+  it("changes the type of a titled item when Amazon has no image for it", async () => {
+    amazonBlocks({ page: MUG_PAGE, image: PLACEHOLDER });
+    mockItemFind.mockResolvedValue({
+      processingStatus: "processing",
+      title: "Switch (Kindle)",
+      description: null,
+      coverFileKey: null,
+    });
+
+    await save({ forcedKind: "book" });
+
+    expect(savedItem()).toMatchObject({
+      kind: "book",
+      title: "Switch (Kindle)",
+    });
+  });
+
+  it("keeps a saved cover rather than replacing it with nothing", async () => {
+    amazonBlocks({ page: BOOK_PAGE, image: PLACEHOLDER });
+    mockItemFind.mockResolvedValue({
+      processingStatus: "processing",
+      title: "Switch",
+      description: null,
+      coverFileKey: "user_1/cover.jpg",
+    });
+
+    await expect(save({ forcedKind: "product" })).rejects.toMatchObject({
+      reason: "source_blocked",
+    });
+    expect(mockItemUpdate).not.toHaveBeenCalled();
+    expect(mockDeleteReplaced).not.toHaveBeenCalled();
+  });
+
+  it.each([BOOK_PAGE, MUG_PAGE])(
+    "fetches the image of %s once",
+    async (page) => {
+      amazonBlocks({ page });
+
+      await save();
+
+      const imageFetches = mockSafeFetch.mock.calls.filter(([url]) =>
+        url.includes("/images/P/"),
+      );
+      expect(imageFetches).toHaveLength(1);
+      expect(savedItem().coverFileKey).toMatch(/^user_1\//);
+    },
+  );
 
   it("doesn't rewrite an already captured item on a background re-run", async () => {
     amazonBlocks({ page: BOOK_PAGE });

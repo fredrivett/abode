@@ -125,8 +125,9 @@ async function downloadAndStoreImage(
   imageUrl: string,
   userId: string,
   supabase: SupabaseClient,
+  prefetched?: FetchedImage | null,
 ): Promise<StoreImageResult> {
-  const fetched = await fetchImageBuffer(imageUrl);
+  const fetched = prefetched ?? (await fetchImageBuffer(imageUrl));
   if (!fetched.ok) return fetched;
   const stored = await uploadImageBuffer(fetched, userId, supabase);
   // Upload to our own storage failed — infra issue, worth retrying
@@ -146,8 +147,9 @@ type ImageBuffer = {
 // Discriminated so callers that treat a failure as fatal (the direct-image
 // path) can surface a precise reason, while cover-image callers still skip
 // gracefully on `!ok`.
+type FetchedImage = { ok: true } & ImageBuffer;
 type ImageFetchResult =
-  | ({ ok: true } & ImageBuffer)
+  | FetchedImage
   | { ok: false; reason: ProcessingErrorReason };
 
 async function fetchImageBuffer(imageUrl: string): Promise<ImageFetchResult> {
@@ -990,7 +992,12 @@ async function captureBlockedAmazonProduct({
 
   const item = await db.item.findUniqueOrThrow({
     where: { id: itemId, userId },
-    select: { processingStatus: true, title: true, description: true },
+    select: {
+      processingStatus: true,
+      title: true,
+      description: true,
+      coverFileKey: true,
+    },
   });
   // A background re-run of an item we already captured, likely from the full page
   if (item.processingStatus === "completed") return null;
@@ -999,6 +1006,8 @@ async function captureBlockedAmazonProduct({
   const fetched = await fetchImageBuffer(imageUrl);
   // An ASIN without an image gets a 1×1 placeholder, not a 404
   const image = fetched.ok && fetched.width > 1 ? fetched : null;
+  // Saving without an image would drop the cover an earlier capture stored
+  if (!image && item.coverFileKey) return null;
 
   const book = link.isbn
     ? await lookupOpenLibraryBook(link.isbn).catch((error) => {
@@ -1013,8 +1022,10 @@ async function captureBlockedAmazonProduct({
   const identified =
     image && !book ? await identifyFromImage({ image, itemId, userId }) : null;
 
-  const foundTitle = book?.title ?? identified?.title ?? link.slugTitle;
-  if (!image && !foundTitle) return null;
+  // Changing an item's type re-runs this: keep what an earlier capture found
+  const title =
+    item.title ?? book?.title ?? identified?.title ?? link.slugTitle;
+  if (!image && !title) return null;
 
   const isBook = forcedKind ? forcedKind === "book" : link.isBook;
   getPostHogClient()?.capture({
@@ -1035,8 +1046,7 @@ async function captureBlockedAmazonProduct({
   });
 
   const shared = {
-    // Changing an item's type re-runs this: keep what an earlier capture found
-    title: item.title ?? foundTitle,
+    title,
     description: item.description,
     domain: extractDomain(url),
     ogImage: image ? imageUrl : null,
@@ -1054,6 +1064,7 @@ async function captureBlockedAmazonProduct({
         pageCount: book?.pageCount ?? null,
       },
       supabase,
+      image,
     );
   }
   return await handleProductUrl(
@@ -1069,6 +1080,7 @@ async function captureBlockedAmazonProduct({
     },
     image ? [{ url: imageUrl, source: "og" }] : [],
     supabase,
+    image,
   );
 }
 
@@ -1141,6 +1153,8 @@ async function handleBookUrl(
   userId: string,
   bookMeta: BookMetadata,
   supabase: SupabaseClient,
+  /** The cover's bytes, when the caller already fetched them */
+  prefetchedCover?: FetchedImage | null,
 ) {
   // Download the cover image (single og:image, like articles)
   let coverResult: {
@@ -1154,6 +1168,7 @@ async function handleBookUrl(
       bookMeta.ogImage,
       userId,
       supabase,
+      prefetchedCover,
     );
     if (result.ok) {
       coverResult = {
@@ -1269,6 +1284,8 @@ async function handleProductUrl(
   productMeta: ProductMetadata,
   candidates: ProductImageCandidate[],
   supabase: SupabaseClient,
+  /** One candidate's bytes, when the caller already fetched them */
+  prefetchedImage?: FetchedImage | null,
 ) {
   logger.log("Product image candidates extracted", {
     itemId,
@@ -1320,7 +1337,10 @@ async function handleProductUrl(
 
   const fetched = await Promise.all(
     toFetch.map(async (candidate) => {
-      const result = await fetchImageBuffer(candidate.url);
+      const result =
+        prefetchedImage?.imageUrl === candidate.url
+          ? prefetchedImage
+          : await fetchImageBuffer(candidate.url);
       return result.ok
         ? { ...result, source: candidate.source }
         : { url: candidate.url, source: candidate.source, ok: false as const };

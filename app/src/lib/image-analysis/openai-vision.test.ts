@@ -191,6 +191,21 @@ describe("identifyProductFromImage", () => {
     });
   });
 
+  it("treats a blank title as no title", async () => {
+    create.mockResolvedValue(
+      completion({
+        content: '{"title":" ","authors":[]}',
+        completionTokens: 5,
+      }),
+    );
+
+    const { product } = await identifyProductFromImage(
+      Buffer.from("img"),
+      "image/jpeg",
+    );
+    expect(product.title).toBeNull();
+  });
+
   it("carries the billed usage when the response is unusable", async () => {
     create.mockResolvedValue(
       completion({ content: '{"title":"Swi', completionTokens: 300 }),

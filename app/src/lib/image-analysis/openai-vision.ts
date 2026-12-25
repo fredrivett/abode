@@ -318,7 +318,11 @@ export async function identifyProductFromImage(
     const product = ProductImageSchema.parse(
       JSON.parse(completion.choices[0]?.message.content ?? ""),
     );
-    return { product, usage, model: completion.model };
+    return {
+      product: { ...product, title: product.title?.trim() || null },
+      usage,
+      model: completion.model,
+    };
   } catch (cause) {
     throw new BilledVisionError(
       "OpenAI product image response was unusable",
