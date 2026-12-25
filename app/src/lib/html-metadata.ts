@@ -844,8 +844,9 @@ export function isKnownBookUrl(url: string): boolean {
 const AMAZON_ASIN_PATH =
   /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/i;
 
-function isAmazonHost(hostname: string): boolean {
-  return /(^|\.)amazon\.[a-z]{2,3}(\.[a-z]{2})?$/.test(hostname);
+/** Whether a URL is on an Amazon store (short-link hosts like amzn.eu aren't). */
+export function isAmazonUrl(url: string): boolean {
+  return /(^|\.)amazon\.[a-z]{2,3}(\.[a-z]{2})?$/.test(extractDomain(url));
 }
 
 /**
@@ -860,6 +861,46 @@ export function isValidIsbn10(value: string): boolean {
   const last = value[9].toUpperCase();
   sum += last === "X" ? 10 : Number(last);
   return sum % 11 === 0;
+}
+
+export type AmazonProductLink = {
+  asin: string;
+  /** Set for print books, whose ASIN is their ISBN-10. */
+  isbn: string | null;
+  /** A print book, or a Kindle edition whose slug says so. */
+  isBook: boolean;
+  /** The link's product slug as words; lossy, and often missing from shared links. */
+  slugTitle: string | null;
+};
+
+/**
+ * What an Amazon product link says about the product without fetching the page.
+ * Returns null for any other URL.
+ */
+export function parseAmazonProductLink(url: string): AmazonProductLink | null {
+  if (!isAmazonUrl(url)) return null;
+  const { pathname } = new URL(url);
+  const asin = pathname.match(AMAZON_ASIN_PATH)?.[1].toUpperCase();
+  if (!asin) return null;
+
+  const isbn = isValidIsbn10(asin) ? asin : null;
+  // /Slug/dp/ASIN, optionally behind a language prefix (/-/en/Slug/dp/ASIN)
+  let slug =
+    pathname
+      .replace(/^\/-\/[a-z]{2}(?=\/)/i, "")
+      .match(/^\/([^/]+)\/dp\//i)?.[1] ?? "";
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    // Malformed escape: keep the slug as it is
+  }
+  const kindleSlug = /-ebook$/i;
+  return {
+    asin,
+    isbn,
+    isBook: isbn !== null || kindleSlug.test(slug),
+    slugTitle: slug.replace(kindleSlug, "").replace(/-+/g, " ").trim() || null,
+  };
 }
 
 // Amazon <title> category markers for book pages across locales
@@ -970,31 +1011,19 @@ function extractAmazonBookMetadata(
   html: string,
   url: string,
 ): BookMetadata | null {
-  let hostname: string;
-  let pathname: string;
-  try {
-    const parsed = new URL(url);
-    hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
-    pathname = parsed.pathname;
-  } catch {
-    return null;
-  }
-  if (!isAmazonHost(hostname)) return null;
-
-  const asin = pathname.match(AMAZON_ASIN_PATH)?.[1];
-  if (!asin) return null;
+  const link = parseAmazonProductLink(url);
+  if (!link) return null;
 
   const rawTitle = extractTitle(html);
   const titleParts = rawTitle ? parseAmazonTitle(rawTitle) : null;
-  const asinIsbn = isValidIsbn10(asin) ? asin.toUpperCase() : null;
-  if (!asinIsbn && !titleParts) return null;
+  if (!link.isbn && !titleParts) return null;
 
   return {
     title: titleParts?.title ?? rawTitle,
     description: extractDescription(html),
     domain: extractDomain(url),
     authors: titleParts?.authors ?? [],
-    isbn: titleParts?.isbn ?? asinIsbn,
+    isbn: titleParts?.isbn ?? link.isbn,
     publisher: null,
     publishedAt: null,
     pageCount: null,

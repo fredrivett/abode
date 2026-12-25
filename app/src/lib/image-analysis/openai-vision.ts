@@ -260,3 +260,74 @@ export async function transcribeDocumentWithOpenAI(
     model: completion.model,
   };
 }
+
+const ProductImageSchema = z.object({
+  title: z.string().nullable(),
+  authors: z.array(z.string()),
+});
+
+const PRODUCT_IMAGE_PROMPT = `This is the main image of a product in an online shop. Identify the product.
+- title: For a book, the title exactly as printed on the cover, followed by ": " and the subtitle if there is one. For anything else, a short product name, starting with the brand if it's legible. Null if you can't tell what it is
+- authors: For a book, the authors named on the cover, in normal capitalisation. Leave out people who are only quoted. Empty for anything else
+
+Write a title printed in all capitals in title case. Only use what the image shows; never guess.`;
+
+/**
+ * Read a product's name from its shop image: a book's title and authors off the
+ * cover, or a short name for anything else. For products whose page we can't
+ * read; {@link analyzeImageWithOpenAI} captions the picture instead.
+ */
+export async function identifyProductFromImage(
+  imageBuffer: Buffer,
+  mimeType: string,
+): Promise<{
+  product: z.infer<typeof ProductImageSchema>;
+  usage: { promptTokens: number; completionTokens: number };
+  model: string;
+}> {
+  const client = getOpenAiClient();
+  const dataUrl = `data:${mimeType};base64,${imageBuffer.toString("base64")}`;
+  const completion = await retryTransient(
+    () =>
+      client.chat.completions.create({
+        model: "gpt-4o-mini",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: PRODUCT_IMAGE_PROMPT },
+              {
+                type: "image_url",
+                image_url: { url: dataUrl, detail: "high" },
+              },
+            ],
+          },
+        ],
+        max_tokens: 300,
+        temperature: 0,
+        response_format: zodResponseFormat(ProductImageSchema, "product_image"),
+      }),
+    { label: "OpenAI product image" },
+  );
+  const usage = {
+    promptTokens: completion.usage?.prompt_tokens ?? 0,
+    completionTokens: completion.usage?.completion_tokens ?? 0,
+    totalTokens: completion.usage?.total_tokens ?? 0,
+  };
+  try {
+    const product = ProductImageSchema.parse(
+      JSON.parse(completion.choices[0]?.message.content ?? ""),
+    );
+    return {
+      product: { ...product, title: product.title?.trim() || null },
+      usage,
+      model: completion.model,
+    };
+  } catch (cause) {
+    throw new BilledVisionError(
+      "OpenAI product image response was unusable",
+      { usage, model: completion.model },
+      { cause },
+    );
+  }
+}

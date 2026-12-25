@@ -7,23 +7,33 @@ import { imageSize } from "image-size";
 import { truncateToTokenLimit } from "../src/lib/ai/generate-tags-from-content";
 import { isJevConfigured, judgeArticleVsWebpage } from "../src/lib/ai/jev";
 import { recordAiUsage } from "../src/lib/ai-costs/record-ai-usage";
+import { lookupOpenLibraryBook } from "../src/lib/books/open-library";
 import { classifyItemKind } from "../src/lib/classify-item-kind";
 import db from "../src/lib/db";
 import {
   isCapturedPdfViewer,
   isPdfContent,
 } from "../src/lib/documents/pdf-url";
+import { isOpenAiConfigured } from "../src/lib/embeddings";
+import { withExternalService } from "../src/lib/external-service";
 import {
   type BookMetadata,
   extractAllProductImageCandidates,
   extractArticleMetadata,
+  extractDomain,
   extractFaviconUrl,
   hasArticleStructuredData,
+  isAmazonUrl,
   type ProductImageCandidate,
   type ProductMetadata,
+  parseAmazonProductLink,
 } from "../src/lib/html-metadata";
 import { safeFetch } from "../src/lib/http/safe-fetch";
 import { selectProductImagesWithLLM } from "../src/lib/image-analysis/openai-product-image-filter";
+import {
+  BilledVisionError,
+  identifyProductFromImage,
+} from "../src/lib/image-analysis/openai-vision";
 import { pruneStaleItemDetails } from "../src/lib/item-details";
 import type { ForcibleKind } from "../src/lib/item-kind-reassignment";
 import { markProcessingActive } from "../src/lib/items/mark-processing-active";
@@ -35,6 +45,10 @@ import {
 } from "../src/lib/items/processing-error";
 import { imageExtForContentType } from "../src/lib/media/rehost-image";
 import { detectPlatform } from "../src/lib/platforms";
+import {
+  captureServerException,
+  getPostHogClient,
+} from "../src/lib/posthog-server";
 import {
   extractReadableSignals,
   type ReadableSignals,
@@ -111,8 +125,9 @@ async function downloadAndStoreImage(
   imageUrl: string,
   userId: string,
   supabase: SupabaseClient,
+  prefetched?: FetchedImage | null,
 ): Promise<StoreImageResult> {
-  const fetched = await fetchImageBuffer(imageUrl);
+  const fetched = prefetched ?? (await fetchImageBuffer(imageUrl));
   if (!fetched.ok) return fetched;
   const stored = await uploadImageBuffer(fetched, userId, supabase);
   // Upload to our own storage failed — infra issue, worth retrying
@@ -132,8 +147,9 @@ type ImageBuffer = {
 // Discriminated so callers that treat a failure as fatal (the direct-image
 // path) can surface a precise reason, while cover-image callers still skip
 // gracefully on `!ok`.
+type FetchedImage = { ok: true } & ImageBuffer;
 type ImageFetchResult =
-  | ({ ok: true } & ImageBuffer)
+  | FetchedImage
   | { ok: false; reason: ProcessingErrorReason };
 
 async function fetchImageBuffer(imageUrl: string): Promise<ImageFetchResult> {
@@ -515,8 +531,36 @@ export const classifyUrlTask = task({
           },
         });
 
+        // Amazon refuses datacentre IPs with a 503, or a 202 whose body is a bot
+        // challenge, so there they're a block rather than an outage or a page
+        const { status } = response;
+        if (
+          isAmazonUrl(response.url) &&
+          (status === 503 ||
+            status === 202 ||
+            reasonFromStatus(status) === "source_blocked")
+        ) {
+          logger.warn("Amazon blocked the page fetch", {
+            itemId,
+            url: response.url,
+            status,
+          });
+          const captured = await captureBlockedAmazonProduct({
+            itemId,
+            userId,
+            url: response.url,
+            forcedKind,
+            supabase,
+          });
+          if (captured) return captured;
+          throw new ProcessingFailure(
+            "source_blocked",
+            `Amazon blocked the page fetch: ${status}`,
+          );
+        }
+
         if (!response.ok) {
-          throw new FetchError(response.status, fetchUrl);
+          throw new FetchError(status, fetchUrl);
         }
 
         // The GET follows redirects (amzn.eu → amazon.co.uk, bit.ly, etc.) —
@@ -920,6 +964,181 @@ async function handleImageUrl(
   };
 }
 
+/**
+ * Save an Amazon product whose page we were refused, from what we can still
+ * reach: its image (served by ASIN from Amazon's image host), Open Library for a
+ * book's details, and the image itself for a name when that has none.
+ *
+ * Returns null when it can't do better than the item's current state, leaving
+ * the caller to fail the run as blocked.
+ */
+async function captureBlockedAmazonProduct({
+  itemId,
+  userId,
+  url,
+  forcedKind,
+  supabase,
+}: {
+  itemId: string;
+  userId: string;
+  url: string;
+  forcedKind: ForcibleKind | undefined;
+  supabase: SupabaseClient;
+}) {
+  const link = parseAmazonProductLink(url);
+  if (!link || forcedKind === "article" || forcedKind === "webpage") {
+    return null;
+  }
+
+  const item = await db.item.findUniqueOrThrow({
+    where: { id: itemId, userId },
+    select: {
+      processingStatus: true,
+      title: true,
+      description: true,
+      coverFileKey: true,
+    },
+  });
+  // A background re-run of an item we already captured, likely from the full page
+  if (item.processingStatus === "completed") return null;
+
+  const imageUrl = `https://images-na.ssl-images-amazon.com/images/P/${link.asin}.jpg`;
+  const fetched = await fetchImageBuffer(imageUrl);
+  // An ASIN without an image gets a 1×1 placeholder, not a 404
+  const image = fetched.ok && fetched.width > 1 ? fetched : null;
+  // Saving without an image would drop the cover an earlier capture stored
+  if (!image && item.coverFileKey) return null;
+
+  const book = link.isbn
+    ? await lookupOpenLibraryBook(link.isbn).catch((error) => {
+        logger.warn("Open Library lookup failed", { itemId, error });
+        captureServerException(error, userId, {
+          source: "classify-url:open-library",
+          itemId,
+        });
+        return null;
+      })
+    : null;
+  const identified =
+    image && !book ? await identifyFromImage({ image, itemId, userId }) : null;
+
+  // Changing an item's type re-runs this: keep what an earlier capture found
+  const title =
+    item.title ?? book?.title ?? identified?.title ?? link.slugTitle;
+  if (!image && !title) return null;
+
+  const isBook = forcedKind ? forcedKind === "book" : link.isBook;
+  getPostHogClient()?.capture({
+    distinctId: userId,
+    event: "blocked_amazon_link_captured",
+    properties: {
+      item_id: itemId,
+      kind: isBook ? "book" : "product",
+      has_image: !!image,
+      title_source: book
+        ? "open_library"
+        : identified?.title
+          ? "image"
+          : link.slugTitle
+            ? "link"
+            : null,
+    },
+  });
+
+  const shared = {
+    title,
+    description: item.description,
+    domain: extractDomain(url),
+    ogImage: image ? imageUrl : null,
+  };
+  if (isBook) {
+    return await handleBookUrl(
+      itemId,
+      userId,
+      {
+        ...shared,
+        authors: book?.authors ?? identified?.authors ?? [],
+        isbn: link.isbn,
+        publisher: book?.publisher ?? null,
+        publishedAt: book?.publishedAt ?? null,
+        pageCount: book?.pageCount ?? null,
+      },
+      supabase,
+      image,
+    );
+  }
+  return await handleProductUrl(
+    itemId,
+    userId,
+    {
+      ...shared,
+      price: null,
+      currency: null,
+      brand: null,
+      availability: null,
+      imageUrls: image ? [imageUrl] : [],
+    },
+    image ? [{ url: imageUrl, source: "og" }] : [],
+    supabase,
+    image,
+  );
+}
+
+/** Name a product from its image, or null without OpenAI or when it fails */
+async function identifyFromImage({
+  image,
+  itemId,
+  userId,
+}: {
+  image: ImageBuffer;
+  itemId: string;
+  userId: string;
+}) {
+  const recordUsage = ({
+    model,
+    usage,
+  }: {
+    model: string;
+    usage: { promptTokens: number; completionTokens: number };
+  }) =>
+    recordAiUsage({
+      userId,
+      itemId,
+      provider: "openai",
+      operation: "vision_analysis",
+      model,
+      inputTokens: usage.promptTokens,
+      outputTokens: usage.completionTokens,
+      source: "ingestion",
+    });
+
+  return withExternalService({
+    isConfigured: isOpenAiConfigured,
+    run: async () => {
+      const result = await identifyProductFromImage(
+        image.buffer,
+        image.contentType,
+      );
+      recordUsage(result);
+      return result.product;
+    },
+    onSkip: () => null,
+    onError: (error) => {
+      // An unusable response was still billed
+      if (error instanceof BilledVisionError) recordUsage(error.billed);
+      logger.warn("Couldn't name the product from its image", {
+        itemId,
+        error,
+      });
+      captureServerException(error, userId, {
+        source: "classify-url:product-image",
+        itemId,
+      });
+      return null;
+    },
+  });
+}
+
 const MAX_PRODUCT_IMAGES = 8;
 const DOWNLOAD_BUDGET = 20;
 
@@ -934,6 +1153,11 @@ async function handleBookUrl(
   userId: string,
   bookMeta: BookMetadata,
   supabase: SupabaseClient,
+  /**
+   * The cover's bytes, from a caller that has little else to save: failing to
+   * store them fails the attempt, to be retried, rather than dropping the cover
+   */
+  prefetchedCover?: FetchedImage | null,
 ) {
   // Download the cover image (single og:image, like articles)
   let coverResult: {
@@ -947,6 +1171,7 @@ async function handleBookUrl(
       bookMeta.ogImage,
       userId,
       supabase,
+      prefetchedCover,
     );
     if (result.ok) {
       coverResult = {
@@ -956,6 +1181,8 @@ async function handleBookUrl(
         height: result.height,
       };
       logger.log("Book cover stored", { itemId, coverFileKey: result.fileKey });
+    } else if (prefetchedCover) {
+      throw new ProcessingFailure(result.reason, "Failed to store book cover");
     }
   }
 
@@ -1062,6 +1289,8 @@ async function handleProductUrl(
   productMeta: ProductMetadata,
   candidates: ProductImageCandidate[],
   supabase: SupabaseClient,
+  /** The only candidate's bytes; required to be stored, as in handleBookUrl */
+  prefetchedImage?: FetchedImage | null,
 ) {
   logger.log("Product image candidates extracted", {
     itemId,
@@ -1113,7 +1342,10 @@ async function handleProductUrl(
 
   const fetched = await Promise.all(
     toFetch.map(async (candidate) => {
-      const result = await fetchImageBuffer(candidate.url);
+      const result =
+        prefetchedImage?.imageUrl === candidate.url
+          ? prefetchedImage
+          : await fetchImageBuffer(candidate.url);
       return result.ok
         ? { ...result, source: candidate.source }
         : { url: candidate.url, source: candidate.source, ok: false as const };
@@ -1183,6 +1415,13 @@ async function handleProductUrl(
       url: string;
     } => r !== null,
   );
+
+  if (prefetchedImage && storedImages.length === 0) {
+    throw new ProcessingFailure(
+      "source_unreachable",
+      "Failed to store product image",
+    );
+  }
 
   logger.log("Product images stored", {
     itemId,

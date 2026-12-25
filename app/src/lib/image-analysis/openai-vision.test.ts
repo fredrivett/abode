@@ -6,6 +6,7 @@ import { getOpenAiClient } from "../embeddings";
 import {
   analyzeImageWithOpenAI,
   BilledVisionError,
+  identifyProductFromImage,
   transcribeDocumentWithOpenAI,
 } from "./openai-vision";
 
@@ -172,6 +173,54 @@ describe("analyzeImageWithOpenAI", () => {
       "invalid image",
     );
     expect(create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("identifyProductFromImage", () => {
+  it("returns the product with the call's usage", async () => {
+    const product = { title: "Switch", authors: ["Chip Heath"] };
+    create.mockResolvedValue(
+      completion({ content: JSON.stringify(product), completionTokens: 20 }),
+    );
+
+    expect(
+      await identifyProductFromImage(Buffer.from("img"), "image/jpeg"),
+    ).toMatchObject({
+      product,
+      usage: { promptTokens: 800, completionTokens: 20 },
+    });
+  });
+
+  it("treats a blank title as no title, keeping the authors", async () => {
+    create.mockResolvedValue(
+      completion({
+        content: '{"title":" ","authors":["Chip Heath"]}',
+        completionTokens: 5,
+      }),
+    );
+
+    const { product } = await identifyProductFromImage(
+      Buffer.from("img"),
+      "image/jpeg",
+    );
+    expect(product).toEqual({ title: null, authors: ["Chip Heath"] });
+  });
+
+  it("carries the billed usage when the response is unusable", async () => {
+    create.mockResolvedValue(
+      completion({ content: '{"title":"Swi', completionTokens: 300 }),
+    );
+
+    const error = await identifyProductFromImage(
+      Buffer.from("img"),
+      "image/jpeg",
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BilledVisionError);
+    expect((error as BilledVisionError).billed.usage).toMatchObject({
+      promptTokens: 800,
+      completionTokens: 300,
+    });
   });
 });
 

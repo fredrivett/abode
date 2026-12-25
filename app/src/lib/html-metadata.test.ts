@@ -26,6 +26,7 @@ import {
   isKnownBookUrl,
   isKnownProductUrl,
   isValidIsbn10,
+  parseAmazonProductLink,
   parsePublishedDate,
   preserveSocialEmbeds,
 } from "./html-metadata";
@@ -2025,6 +2026,64 @@ describe("extractBookMetadata (Amazon)", () => {
     expect(
       extractBookMetadata(amazonBookFixture, "https://amzn.eu/d/04gXpZji"),
     ).toBeNull();
+  });
+});
+
+describe("parseAmazonProductLink", () => {
+  it("reads a print book's ISBN from a shared link with no slug", () => {
+    expect(
+      parseAmazonProductLink(
+        "https://www.amazon.co.uk/dp/043942089x?ref=cm_sw_r_ffobk&social_share=1",
+      ),
+    ).toEqual({
+      asin: "043942089X",
+      isbn: "043942089X",
+      isBook: true,
+      slugTitle: null,
+    });
+  });
+
+  it("recognises a Kindle edition by its slug, and drops the marker", () => {
+    expect(
+      parseAmazonProductLink(
+        "https://www.amazon.co.uk/Switch-change-things-when-hard-ebook/dp/B005TKD512/ref=sr_1_1",
+      ),
+    ).toEqual({
+      asin: "B005TKD512",
+      isbn: null,
+      isBook: true,
+      slugTitle: "Switch change things when hard",
+    });
+  });
+
+  it("doesn't call other products books", () => {
+    expect(
+      parseAmazonProductLink(
+        "https://www.amazon.de/-/en/Caf%C3%A9-Mug-Blue/dp/B09XS7JWHH",
+      ),
+    ).toEqual({
+      asin: "B09XS7JWHH",
+      isbn: null,
+      isBook: false,
+      slugTitle: "Café Mug Blue",
+    });
+    // The language prefix isn't a slug
+    expect(
+      parseAmazonProductLink("https://www.amazon.de/-/en/dp/B09XS7JWHH")
+        ?.slugTitle,
+    ).toBeNull();
+  });
+
+  it("returns null for anything but an Amazon product page", () => {
+    for (const url of [
+      "https://www.amazon.co.uk/s?k=switch",
+      "https://amzn.eu/d/04gXpZji",
+      "https://notamazon.com/dp/1847940323",
+      "https://amazon.com.evil.example/dp/1847940323",
+      "not a url",
+    ]) {
+      expect(parseAmazonProductLink(url)).toBeNull();
+    }
   });
 });
 
