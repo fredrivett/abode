@@ -2,9 +2,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import type { Principal } from "@/lib/auth/authenticate-request";
 import db, { systemDb } from "@/lib/db";
 import { authedRoute } from "@/lib/http/authed-route";
+import { decodeItemDateCursor } from "@/lib/items/item-date";
 import { createLogger } from "@/lib/logger.server";
+import { encodeCursor, parsePageSize } from "@/lib/pagination";
 import { captureServerException } from "@/lib/posthog-server";
 import { canViewRoom, viewableRoomItemsWhere } from "@/lib/rooms/room-access";
+import { listRoomItems, roomItemCursor } from "@/lib/rooms/room-item-order";
 import { roomItemSelect, toClientRoomItem } from "@/lib/rooms/room-item-query";
 
 const log = createLogger("api/v1/rooms/[id]/items");
@@ -44,30 +47,32 @@ async function handleGET(
 
     // Parse pagination params
     const { searchParams } = new URL(request.url);
-    const cursor = searchParams.get("cursor");
-    const limit = Math.min(
-      Number.parseInt(searchParams.get("limit") || String(PAGE_SIZE), 10),
-      PAGE_SIZE,
-    );
+    const cursorParam = searchParams.get("cursor");
+    const cursor = cursorParam ? decodeItemDateCursor(cursorParam) : null;
+    // Not the first page instead: the client would append it as duplicates
+    if (cursorParam && !cursor) {
+      return NextResponse.json({ message: "Invalid cursor" }, { status: 400 });
+    }
+    const limitParam = searchParams.get("limit");
+    const limit = limitParam ? parsePageSize(limitParam) : PAGE_SIZE;
 
     // Get room items with their associated items
-    const roomItems = await systemDb.roomItem.findMany({
-      where: viewableRoomItemsWhere({ roomId: room.id, isOwner }),
-      take: limit + 1, // Get one extra to determine if there are more
-      ...(cursor && {
-        cursor: { id: cursor },
-        skip: 1,
-      }),
-      orderBy: { addedAt: "desc" },
+    const roomItems = await listRoomItems({
       // Same shape as the room page's first page, so loaded-more cards render
       // (and size) with all their details
-      select: roomItemSelect,
+      find: (args) =>
+        systemDb.roomItem.findMany({ ...args, select: roomItemSelect }),
+      where: viewableRoomItemsWhere({ roomId: room.id, isOwner }),
+      cursor,
+      take: limit + 1, // Get one extra to determine if there are more
     });
 
     // Check if there are more results
     const hasMore = roomItems.length > limit;
     const items = hasMore ? roomItems.slice(0, limit) : roomItems;
-    const nextCursor = hasMore ? items[items.length - 1]?.id : null;
+    const nextCursor = hasMore
+      ? encodeCursor(roomItemCursor(items[items.length - 1]))
+      : null;
 
     return NextResponse.json({
       items: items.map((row) => toClientRoomItem(row, { isOwner })),

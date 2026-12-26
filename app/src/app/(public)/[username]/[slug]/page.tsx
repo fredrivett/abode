@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { signOut } from "@/lib/actions/auth";
 import db from "@/lib/db";
+import { encodeCursor } from "@/lib/pagination";
 import { canViewRoom, viewableRoomItemsWhere } from "@/lib/rooms/room-access";
+import { listRoomItems, roomItemCursor } from "@/lib/rooms/room-item-order";
 import { roomItemSelect, toClientRoomItem } from "@/lib/rooms/room-item-query";
 import type { Filter } from "@/lib/search/types";
 import { publicContentSeo } from "@/lib/seo/indexing";
@@ -116,11 +118,10 @@ export default async function RoomPage({ params }: Props) {
   const PAGE_SIZE = 100;
 
   // Non-owners only see publicly viewable items (see viewableRoomItemsWhere)
-  const roomItems = await db.roomItem.findMany({
+  const roomItems = await listRoomItems({
+    find: (args) => db.roomItem.findMany({ ...args, select: roomItemSelect }),
     where: viewableRoomItemsWhere({ roomId: room.id, isOwner }),
     take: PAGE_SIZE + 1,
-    orderBy: { addedAt: "desc" },
-    select: roomItemSelect,
   });
 
   const hasMore = roomItems.length > PAGE_SIZE;
@@ -128,7 +129,9 @@ export default async function RoomPage({ params }: Props) {
     ? roomItems.slice(0, PAGE_SIZE)
     : roomItems;
   const nextCursor = hasMore
-    ? (paginatedRoomItems[paginatedRoomItems.length - 1]?.id ?? null)
+    ? encodeCursor(
+        roomItemCursor(paginatedRoomItems[paginatedRoomItems.length - 1]),
+      )
     : null;
 
   // Count only what the viewer can actually see: the grid filters out excluded
