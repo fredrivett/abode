@@ -108,12 +108,22 @@ export const ITEM_DATE_SQL = `COALESCE(CASE items.kind ${Object.values(ItemKind)
  */
 export type ItemDateCursor = CursorData & { createdAt: string };
 
-/** The cursor in an encoded ItemDateCursor, or null when it's malformed. */
+/**
+ * The cursor in an encoded ItemDateCursor, or null when it's malformed. Its
+ * dates must read exactly as toISOString wrote them: `Date` accepts others that
+ * Postgres rejects, such as 30 February.
+ */
 export function decodeItemDateCursor(encoded: string): ItemDateCursor | null {
   const cursor = decodeCursor(encoded);
   if (!cursor || !("createdAt" in cursor)) return null;
   const { createdAt } = cursor;
   if (typeof createdAt !== "string") return null;
-  if (Number.isNaN(new Date(createdAt).getTime())) return null;
+  if (!isIsoTimestamp(createdAt) || !isIsoTimestamp(cursor.addedAt))
+    return null;
   return { ...cursor, createdAt };
+}
+
+function isIsoTimestamp(value: string): boolean {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
 }
