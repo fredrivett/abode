@@ -8,7 +8,7 @@ Saved books have a **Reading** section in the side panel, where you can track an
 2. Under **Reading**, set a status: **Want to read**, **Reading**, **Read** or **Did not finish**.
 3. Once you've started, add the dates you started and finished (to the day, month or just the year), a star rating, and a review.
 
-Your books are also grouped into **Want to read**, **Reading** and **Read** shelves automatically. Rooms and shelves show finished books by the date you finished them, most recent first. A book without a finished date is placed by when it joined the room.
+Your books are also grouped into **Want to read**, **Reading** and **Read** shelves automatically. Rooms and shelves show finished books by the date you finished them, most recent first. A book you're reading again, or one without a finished date, is placed by when it joined the room.
 
 ## Sharing a review
 

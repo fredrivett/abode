@@ -4,7 +4,7 @@ import db, { systemDb } from "@/lib/db";
 import { authedRoute } from "@/lib/http/authed-route";
 import { decodeItemDateCursor } from "@/lib/items/item-date";
 import { createLogger } from "@/lib/logger.server";
-import { encodeCursor } from "@/lib/pagination";
+import { encodeCursor, parsePageSize } from "@/lib/pagination";
 import { captureServerException } from "@/lib/posthog-server";
 import { canViewRoom, viewableRoomItemsWhere } from "@/lib/rooms/room-access";
 import { listRoomItems, roomItemCursor } from "@/lib/rooms/room-item-order";
@@ -53,10 +53,8 @@ async function handleGET(
     if (cursorParam && !cursor) {
       return NextResponse.json({ message: "Invalid cursor" }, { status: 400 });
     }
-    const limit = Math.min(
-      Number.parseInt(searchParams.get("limit") || String(PAGE_SIZE), 10),
-      PAGE_SIZE,
-    );
+    const limitParam = searchParams.get("limit");
+    const limit = limitParam ? parsePageSize(limitParam) : PAGE_SIZE;
 
     // Get room items with their associated items
     const roomItems = await listRoomItems({
