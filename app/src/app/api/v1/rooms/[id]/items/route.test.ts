@@ -140,9 +140,13 @@ describe("GET /api/v1/rooms/:id/items", () => {
   it("lets a signed-out visitor page a public room's publicly viewable items", async () => {
     signedInAs(null);
     roomIs("public");
-    const cursor = encodeCursor(roomItemCursor(rows(1)[0]));
-    const res = await get(`?cursor=${cursor}`);
+    const [last] = rows(1);
+    const res = await get(`?cursor=${encodeCursor(roomItemCursor(last))}`);
     expect(res.status).toBe(200);
+    // Every query continues after the cursor's item
+    for (const [args] of mockFindItems.mock.calls) {
+      expect(JSON.stringify(args.where)).toContain(last.id);
+    }
     const access = {
       roomId: "room-1",
       item: { excludeFromPublicRooms: false },
@@ -150,11 +154,28 @@ describe("GET /api/v1/rooms/:id/items", () => {
     expect(queriedAccess()).toEqual([access]);
   });
 
-  it("400s a cursor it can't read rather than restarting the list", async () => {
+  it.each([
+    ["isn't one of ours", "ri-9"],
+    [
+      "has a date that doesn't exist",
+      encodeCursor({
+        ...roomItemCursor(rows(1)[0]),
+        addedAt: "2026-02-30T00:00:00.000Z",
+      }),
+    ],
+  ])("400s a cursor that %s, not restarting the list", async (_, cursor) => {
     signedInAs(null);
     roomIs("public");
-    expect((await get("?cursor=ri-9")).status).toBe(400);
+    expect((await get(`?cursor=${cursor}`)).status).toBe(400);
     expect(mockFindItems).not.toHaveBeenCalled();
+  });
+
+  it("returns at least one item whatever the limit", async () => {
+    signedInAs("owner");
+    roomIs("public");
+    const res = await get("?limit=0");
+    expect(res.status).toBe(200);
+    expect((await res.json()).items).toHaveLength(1);
   });
 
   it("filters to publicly viewable items for another signed-in user", async () => {
