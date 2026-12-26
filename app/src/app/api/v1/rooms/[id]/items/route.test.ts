@@ -63,7 +63,33 @@ vi.mock("@/lib/logger.server", () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
 }));
 
+import { decodeCursor, encodeCursor } from "@/lib/pagination";
+import { roomItemCursor } from "@/lib/rooms/room-item-order";
 import { GET } from "./route";
+
+const ADDED_AT = new Date("2026-01-01T00:00:00.000Z");
+
+/** Room item rows with uuids ending 1..count, all joined at the same time */
+function rows(count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+    addedAt: ADDED_AT,
+    item: {
+      kind: "note" as const,
+      createdAt: ADDED_AT,
+      bookDetails: null,
+      imageDetails: null,
+    },
+  }));
+}
+
+/** The distinct access filters the listing's queries were scoped by */
+function queriedAccess() {
+  const filters = mockFindItems.mock.calls.map(([args]) =>
+    JSON.stringify(args.where.AND[0]),
+  );
+  return [...new Set(filters)].map((filter) => JSON.parse(filter));
+}
 
 function get(query = "") {
   return GET(
@@ -88,14 +114,18 @@ describe("GET /api/v1/rooms/:id/items", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connections.length = 0;
-    mockFindItems.mockResolvedValue([{ id: "ri-1" }, { id: "ri-2" }]);
+    // The listing is several queries merged; the first returns these rows
+    mockFindItems
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce(rows(2));
   });
 
   it("lists on the system connection, gating access itself", async () => {
     signedInAs(null);
     roomIs("public");
     await get();
-    expect(connections).toEqual(["systemDb", "systemDb"]);
+    expect(new Set(connections)).toEqual(new Set(["systemDb"]));
   });
 
   it("gives the owner every item of their private room", async () => {
@@ -103,29 +133,39 @@ describe("GET /api/v1/rooms/:id/items", () => {
     roomIs("private");
     const res = await get();
     expect(res.status).toBe(200);
-    expect(mockFindItems.mock.calls[0][0].where).toEqual({ roomId: "room-1" });
+    expect(queriedAccess()).toEqual([{ roomId: "room-1" }]);
     expect((await res.json()).items).toHaveLength(2);
   });
 
   it("lets a signed-out visitor page a public room's publicly viewable items", async () => {
     signedInAs(null);
     roomIs("public");
-    const res = await get("?cursor=ri-9");
+    const cursor = encodeCursor(roomItemCursor(rows(1)[0]));
+    const res = await get(`?cursor=${cursor}`);
     expect(res.status).toBe(200);
-    expect(mockFindItems.mock.calls[0][0]).toMatchObject({
-      where: { roomId: "room-1", item: { excludeFromPublicRooms: false } },
-      cursor: { id: "ri-9" },
-    });
+    const access = {
+      roomId: "room-1",
+      item: { excludeFromPublicRooms: false },
+    };
+    expect(queriedAccess()).toEqual([access]);
+  });
+
+  it("400s a cursor it can't read rather than restarting the list", async () => {
+    signedInAs(null);
+    roomIs("public");
+    expect((await get("?cursor=ri-9")).status).toBe(400);
+    expect(mockFindItems).not.toHaveBeenCalled();
   });
 
   it("filters to publicly viewable items for another signed-in user", async () => {
     signedInAs("someone-else");
     roomIs("public");
     await get();
-    expect(mockFindItems.mock.calls[0][0].where).toEqual({
+    const access = {
       roomId: "room-1",
       item: { excludeFromPublicRooms: false },
-    });
+    };
+    expect(queriedAccess()).toEqual([access]);
   });
 
   it("404s a private room for anyone but its owner", async () => {
@@ -143,21 +183,27 @@ describe("GET /api/v1/rooms/:id/items", () => {
     const res = await get();
     expect(mockFindItems.mock.calls[0][0].select).toBe(SHARED_SELECT);
     expect((await res.json()).items).toEqual([
-      { roomItemId: "ri-1", serializedBy: "toClientRoomItem" },
-      { roomItemId: "ri-2", serializedBy: "toClientRoomItem" },
+      { roomItemId: rows(2)[1].id, serializedBy: "toClientRoomItem" },
+      { roomItemId: rows(2)[0].id, serializedBy: "toClientRoomItem" },
     ]);
   });
 
   it("returns a page and the cursor for the next when there are more", async () => {
     signedInAs("owner");
     roomIs("public");
-    mockFindItems.mockResolvedValue(
-      Array.from({ length: 101 }, (_, i) => ({ id: `ri-${i + 1}` })),
-    );
+    mockFindItems
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce(rows(101));
     const body = await (await get()).json();
     expect(body.items).toHaveLength(100);
     expect(body.hasMore).toBe(true);
-    expect(body.nextCursor).toBe("ri-100");
+    // Same joined date, so ids run 101 down to 2
+    expect(decodeCursor(body.nextCursor)).toEqual({
+      addedAt: ADDED_AT.toISOString(),
+      createdAt: ADDED_AT.toISOString(),
+      id: rows(2)[1].id,
+    });
   });
 
   it("404s a room that doesn't exist", async () => {

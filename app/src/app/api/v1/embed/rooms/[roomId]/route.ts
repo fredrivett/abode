@@ -4,6 +4,7 @@ import { trackEmbedReferrer } from "@/lib/embed-tracking";
 import { getDisplayName } from "@/lib/get-display-name";
 import { publicRoute } from "@/lib/http/authed-route";
 import { roomPreviewImageUrl } from "@/lib/image-url";
+import { itemDateSelect } from "@/lib/items/item-date";
 import { createLogger } from "@/lib/logger.server";
 import { captureServerException } from "@/lib/posthog-server";
 import {
@@ -12,6 +13,7 @@ import {
   getRateLimitHeaders,
 } from "@/lib/rate-limit";
 import { viewableRoomItemsWhere } from "@/lib/rooms/room-access";
+import { listRoomItems } from "@/lib/rooms/room-item-order";
 import { getAppBaseUrl } from "@/lib/url";
 
 const log = createLogger("api/v1/embed/rooms/[roomId]");
@@ -133,22 +135,27 @@ async function handleGET(request: NextRequest, { params }: RouteParams) {
     void trackEmbedReferrer(roomId, referrer);
 
     // Fetch room items for preview
-    const roomItems = await systemDb.roomItem.findMany({
-      where: viewableRoomItemsWhere({ roomId, isOwner: false }),
-      take: limit,
-      orderBy: { addedAt: "desc" },
-      select: {
-        item: {
+    const roomItems = await listRoomItems({
+      find: (args) =>
+        systemDb.roomItem.findMany({
+          ...args,
           select: {
             id: true,
-            kind: true,
-            title: true,
-            fileKey: true,
-            coverFileKey: true,
-            meta: true,
+            addedAt: true,
+            item: {
+              select: {
+                ...itemDateSelect,
+                id: true,
+                title: true,
+                fileKey: true,
+                coverFileKey: true,
+                meta: true,
+              },
+            },
           },
-        },
-      },
+        }),
+      where: viewableRoomItemsWhere({ roomId, isOwner: false }),
+      take: limit,
     });
 
     const items = roomItems.map((ri) => {
