@@ -114,6 +114,23 @@ describe("MasonryGrid", () => {
     expect(cell("d").style.transform).toBe("translate3d(0px, 210px, 0)");
   });
 
+  it("lays a different list out from scratch, in its own order", () => {
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => square(id));
+    const { rerender } = render(<Grid items={[a, b, c, d]} />);
+
+    // A search returns the same items in another order
+    rerender(<Grid items={[c, d, a, b]} listKey="search" />);
+    expect(cell("c").style.transform).toBe("translate3d(0px, 0px, 0)");
+    expect(cell("d").style.transform).toBe("translate3d(110px, 0px, 0)");
+    expect(cell("a").style.transform).toBe("translate3d(220px, 0px, 0)");
+    expect(cell("b").style.transform).toBe("translate3d(0px, 110px, 0)");
+
+    // Within that search, items keep their columns: b only shifts down
+    const tallC = { ...c, height: 2 };
+    rerender(<Grid items={[tallC, d, a, b]} listKey="search" />);
+    expect(cell("b").style.transform).toBe("translate3d(0px, 210px, 0)");
+  });
+
   it("animates changes only after the first layout", () => {
     const { rerender } = render(<Grid items={[square("a")]} animate />);
     expect(cell("a").style.transition).toBe("");

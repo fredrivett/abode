@@ -47,6 +47,8 @@ type GridEntry =
 
 type ItemsGridProps = {
   items: Item[];
+  /** The search `items` came from, or undefined for the full list */
+  listKey?: string;
   hasActiveSearch?: boolean;
   /** Show the note composer (the full-list view, not resolved search results) */
   showComposer?: boolean;
@@ -64,6 +66,7 @@ type ItemsGridProps = {
  */
 export function ItemsGrid({
   items,
+  listKey,
   hasActiveSearch,
   showComposer,
   isSearchPending,
@@ -208,9 +211,8 @@ export function ItemsGrid({
                   : entry.frame.id
             }
             getFrame={(entry, geometry) =>
-              // Pinned to the first column: as the first entry that's top-left,
-              // even when it rejoins a laid-out grid (search cleared) and
-              // would otherwise balance into the shortest column
+              // Pinned top-left, so an item added right after it still counts
+              // as added at the top, which lays the grid out afresh
               entry.type === "composer"
                 ? { width: 1, height: 1, column: 0 }
                 : entry.type === "item"
@@ -219,6 +221,7 @@ export function ItemsGrid({
             }
             minColumnWidth={frameWidth}
             gap={gap}
+            listKey={listKey}
             animate
             // Grow freshly-added items in (an upload, a new note) rather than
             // popping them in; pagination/search bring in older items, which
