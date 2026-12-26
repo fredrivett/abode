@@ -23,7 +23,7 @@ export const roomMatchItemSelect = {
   createdAt: true,
   excludeFromPublicRooms: true,
   imageDetails: { select: { objects: true, colors: true, captureDate: true } },
-  bookDetails: { select: { status: true } },
+  bookDetails: { select: { status: true, finishedAt: true } },
   articleDetails: { select: { readAt: true } },
   locations: {
     select: {

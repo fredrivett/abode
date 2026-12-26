@@ -162,7 +162,7 @@ function buildRankedFilters(params: GetItemsParams): ParsedFilters {
     }));
   }
   // `since` is intentionally NOT applied here: the ranked date predicate filters
-  // on capture-date, not created-at. We apply created-at at hydration instead.
+  // on the item's own date (finished, taken), not created-at. We apply created-at at hydration instead.
   return filters;
 }
 

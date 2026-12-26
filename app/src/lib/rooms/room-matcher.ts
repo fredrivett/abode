@@ -6,6 +6,7 @@
  */
 
 import { ItemKind, SourceType } from "@prisma/client";
+import { itemFilterDate } from "@/lib/items/item-date";
 import {
   normalizeColorFilterValue,
   type StatusValue,
@@ -99,18 +100,6 @@ function matchesColor(item: RoomMatchItem, value: string): boolean {
 }
 
 /**
- * Get the effective date for date filtering.
- * Uses capture date if available, otherwise falls back to created at.
- */
-function getEffectiveDate(item: RoomMatchItem): Date {
-  // Check for capture date in image details (from EXIF data)
-  if (item.imageDetails?.captureDate) {
-    return new Date(item.imageDetails.captureDate);
-  }
-  return new Date(item.createdAt);
-}
-
-/**
  * Check if item matches a date filter.
  *
  * Date comparisons use ISO date strings (YYYY-MM-DD) for the default "is"
@@ -122,7 +111,7 @@ function getEffectiveDate(item: RoomMatchItem): Date {
  * which means the comparison happens in the local timezone of the server.
  */
 function matchesDateFilter(item: RoomMatchItem, filter: Filter): boolean {
-  const itemDate = getEffectiveDate(item);
+  const itemDate = itemFilterDate(item);
   const filterDate = new Date(filter.value);
   if (Number.isNaN(filterDate.getTime())) return true; // Invalid date = pass
 
