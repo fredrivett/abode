@@ -9,9 +9,14 @@ import { type NextRequest, NextResponse } from "next/server";
 import type { Principal } from "@/lib/auth/authenticate-request";
 import db from "@/lib/db";
 import { authedRoute } from "@/lib/http/authed-route";
+import {
+  decodeItemDateCursor,
+  ITEM_DATE_SQL,
+  type ItemDateCursor,
+} from "@/lib/items/item-date";
 import { createLogger } from "@/lib/logger.server";
 import { markMilestoneComplete } from "@/lib/milestones";
-import { isCanonicalUuid } from "@/lib/pagination";
+import { encodeCursor } from "@/lib/pagination";
 import { captureServerException, getPostHogClient } from "@/lib/posthog-server";
 import { checkRateLimit, getRateLimitHeaders } from "@/lib/rate-limit";
 import {
@@ -50,12 +55,6 @@ type SearchWarning =
   | "rate_limited"
   | "partial_results"
   | "slow_query";
-
-type CursorData = {
-  captureDate: string | null;
-  createdAt: string;
-  id: string;
-};
 
 type SearchResponse = {
   items: SearchItem[];
@@ -364,43 +363,12 @@ function parseColors(colors: unknown): ImageColor[] | null {
   return null;
 }
 
-function encodeCursor(data: CursorData): string {
-  return Buffer.from(JSON.stringify(data)).toString("base64url");
-}
-
-function isValidCursorData(value: unknown): value is CursorData {
-  if (typeof value !== "object" || value === null) return false;
-  const { captureDate, createdAt, id } = value as Record<string, unknown>;
-  if (typeof createdAt !== "string" || typeof id !== "string") return false;
-  // id is compared against a uuid column ($n::uuid), createdAt/captureDate
-  // against timestamp columns — reject anything Postgres would 500 on.
-  if (!isCanonicalUuid(id)) return false;
-  if (Number.isNaN(new Date(createdAt).getTime())) return false;
-  if (captureDate !== null) {
-    if (typeof captureDate !== "string") return false;
-    if (Number.isNaN(new Date(captureDate).getTime())) return false;
-  }
-  return true;
-}
-
-// Not deduped with @/lib/pagination's decodeCursor: this CursorData carries an
-// extra `captureDate` field, so shape validation differs. Hardening mirrors the
-// shared helper — reject malformed/wrong-shape cursors instead of 500ing.
-function decodeCursor(cursor: string): CursorData | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-  return isValidCursorData(parsed) ? parsed : null;
-}
-
 /**
  * GET /api/v1/search
  *
  * Main search endpoint with two modes:
- * 1. Filters only (no `q` param): Standard DB query with cursor pagination
+ * 1. Filters only (no `q` param): Newest first by item date (see ITEM_DATES),
+ *    with cursor pagination
  * 2. Free text search (has `q` param): Full-text + vector search with RRF ranking
  *
  * Requires at least one filter or query parameter.
@@ -567,38 +535,15 @@ async function executeFiltersOnlySearch(
   // Track params added before cursor for count query
   const paramsBeforeCursor = params.length;
   let cursorCondition = "";
-  if (cursor) {
-    const cursorData = decodeCursor(cursor);
-    if (cursorData) {
-      // Use COALESCE to handle NULL capture_date in comparison
-      // Order: effective_date DESC, created_at DESC, id DESC
-      // We need items where (effective_date, created_at, id) < cursor values
-      const effectiveDateExpr = `COALESCE(
-        (SELECT iid.capture_date FROM item_image_details iid WHERE iid.item_id = items.id),
-        items.created_at
-      )`;
-      const cursorEffectiveDate =
-        cursorData.captureDate || cursorData.createdAt;
-
-      cursorCondition = `AND (
-        ${effectiveDateExpr} < $${paramIndex}::timestamp
-        OR (
-          ${effectiveDateExpr} = $${paramIndex}::timestamp
-          AND items.created_at < $${paramIndex + 1}::timestamp
-        )
-        OR (
-          ${effectiveDateExpr} = $${paramIndex}::timestamp
-          AND items.created_at = $${paramIndex + 1}::timestamp
-          AND items.id < $${paramIndex + 2}::uuid
-        )
-      )`;
-      params.push(cursorEffectiveDate);
-      paramIndex++;
-      params.push(cursorData.createdAt);
-      paramIndex++;
-      params.push(cursorData.id);
-      paramIndex++;
-    }
+  const cursorData = cursor ? decodeItemDateCursor(cursor) : null;
+  if (cursorData) {
+    cursorCondition = `AND (${ITEM_DATE_SQL}, items.created_at, items.id) < (
+      $${paramIndex}::timestamp,
+      $${paramIndex + 1}::timestamp,
+      $${paramIndex + 2}::uuid
+    )`;
+    params.push(cursorData.addedAt, cursorData.createdAt, cursorData.id);
+    paramIndex += 3;
   }
 
   const whereClause = conditions.join(" AND ");
@@ -610,11 +555,11 @@ async function executeFiltersOnlySearch(
   const orderByClause = hasColorRelevanceRanking
     ? `ORDER BY
         COALESCE(cr.relevance, 0) DESC,
-        COALESCE(iid.capture_date, items.created_at) DESC,
+        sort_date DESC,
         items.created_at DESC,
         items.id DESC`
     : `ORDER BY
-        COALESCE(iid.capture_date, items.created_at) DESC,
+        sort_date DESC,
         items.created_at DESC,
         items.id DESC`;
 
@@ -646,6 +591,7 @@ async function executeFiltersOnlySearch(
       items.created_at,
       items.updated_at,
       items.added_at,
+      ${ITEM_DATE_SQL} as sort_date,
       iid.objects,
       iid.colors,
       iid.ocr_text,
@@ -734,10 +680,9 @@ async function executeFiltersOnlySearch(
     LIMIT ${fetchLimit}
   `;
 
-  const rawItems = await db.$queryRawUnsafe<RawItemRow[]>(
-    itemsQuery,
-    ...params,
-  );
+  const rawItems = await db.$queryRawUnsafe<
+    (RawItemRow & { sort_date: Date })[]
+  >(itemsQuery, ...params);
 
   // Get item IDs for location fetch
   const itemIds = rawItems.map((item) => item.id);
@@ -834,11 +779,12 @@ async function executeFiltersOnlySearch(
   let nextCursor: string | undefined;
   if (hasMore && pageItems.length > 0) {
     const lastItem = pageItems[pageItems.length - 1];
-    nextCursor = encodeCursor({
-      captureDate: lastItem.capture_date?.toISOString() ?? null,
+    const next: ItemDateCursor = {
+      addedAt: lastItem.sort_date.toISOString(),
       createdAt: lastItem.created_at.toISOString(),
       id: lastItem.id,
-    });
+    };
+    nextCursor = encodeCursor(next);
   }
 
   // Get total count (without pagination)

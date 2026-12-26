@@ -1,9 +1,10 @@
-import type { BookReadingStatus, ItemKind, Prisma } from "@prisma/client";
+import { type BookReadingStatus, ItemKind, type Prisma } from "@prisma/client";
 import { type CursorData, decodeCursor } from "@/lib/pagination";
 
 /**
- * Which date stands for each kind of item: ITEM_DATES. Rooms order by it (see
- * room-item-order.ts).
+ * Which date stands for each kind of item: ITEM_DATES. Rooms (Prisma,
+ * room-item-order.ts) and filter-only searches (raw SQL, the search route)
+ * both order by it, so an item sorts the same in either.
  */
 
 /** The item fields ITEM_DATES reads; include them when selecting items to order */
@@ -33,6 +34,8 @@ type ItemDate = {
   exists: Prisma.ItemWhereInput;
   where: (date: Prisma.DateTimeFilter) => Prisma.ItemWhereInput;
   orderBy: Prisma.ItemOrderByWithRelationInput;
+  /** The same date in raw SQL, null without one, for a row of `items` */
+  sql: string;
 };
 
 // A re-read keeps its old finished date, hidden, while its status is `reading`
@@ -51,6 +54,7 @@ const dateFinished: ItemDate = {
   },
   where: (finishedAt) => ({ bookDetails: { finishedAt } }),
   orderBy: { bookDetails: { finishedAt: "desc" } },
+  sql: `(SELECT finished_at FROM item_book_details WHERE item_id = items.id AND status IN (${FINISHED_STATUSES.map((status) => `'${status}'`).join(", ")}))`,
 };
 
 const dateTaken: ItemDate = {
@@ -58,12 +62,13 @@ const dateTaken: ItemDate = {
   exists: { imageDetails: { captureDate: { not: null } } },
   where: (captureDate) => ({ imageDetails: { captureDate } }),
   orderBy: { imageDetails: { captureDate: "desc" } },
+  sql: "(SELECT capture_date FROM item_image_details WHERE item_id = items.id)",
 };
 
 /**
  * The date each kind of item goes by. An own date should be when something
  * happened to the owner, not when its author published it. "added" is when it
- * joined the room.
+ * joined the room, or in search, when it was saved.
  */
 export const ITEM_DATES: Record<ItemKind, ItemDate | "added"> = {
   book: dateFinished,
@@ -88,6 +93,14 @@ function ownDate(item: DatedItem): ItemDate | null {
 export function itemDate(item: DatedItem, added: Date): Date {
   return ownDate(item)?.read(item) ?? added;
 }
+
+/** {@link itemDate} in SQL, for a row of `items`, added when it was saved */
+export const ITEM_DATE_SQL = `COALESCE(CASE items.kind ${Object.values(ItemKind)
+  .flatMap((kind) => {
+    const date = ITEM_DATES[kind];
+    return date === "added" ? [] : [`WHEN '${kind}' THEN ${date.sql}`];
+  })
+  .join(" ")} END, items.created_at)`;
 
 /**
  * A place in a list ordered by item date; `addedAt` is the date the item is
