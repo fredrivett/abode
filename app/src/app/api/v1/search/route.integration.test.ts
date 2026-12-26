@@ -5,14 +5,16 @@ import type { ItemKind, Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { itemDateSelect } from "@/lib/items/item-date";
 import { listRoomItems } from "@/lib/rooms/room-item-order";
+import { recordViewer } from "@/lib/viewer-context";
 
 const USER_ID = crypto.randomUUID();
 
 vi.mock("@/lib/auth/authenticate-request", () => ({
-  authenticateRequest: async () => ({
-    user: { id: USER_ID },
-    method: "cookie",
-  }),
+  authenticateRequest: async () => {
+    // As the real one does, so row level security lets the user's rows through
+    recordViewer(USER_ID);
+    return { user: { id: USER_ID }, method: "cookie" };
+  },
 }));
 vi.mock("@/lib/milestones", () => ({ markMilestoneComplete: vi.fn() }));
 vi.mock("@/lib/posthog-server", () => ({
