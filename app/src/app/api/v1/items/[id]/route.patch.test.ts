@@ -111,7 +111,11 @@ describe("PATCH /api/v1/items/:id — room sync on reading-status change", () =>
     mockBookUpsert.mockResolvedValue({ itemId: "item-1", status: "read" });
   });
 
-  it("re-syncs rooms when a book's reading status changes", async () => {
+  it.each([
+    ["reading status", { status: "read" }],
+    ["finished date", { finishedAt: "2026-06-10T00:00:00.000Z" }],
+    ["cleared finished date", { finishedAt: null }],
+  ])("re-syncs rooms when a book's %s changes", async (_, bookReading) => {
     mockItemFind.mockResolvedValue({
       id: "item-1",
       userId: "owner",
@@ -123,7 +127,7 @@ describe("PATCH /api/v1/items/:id — room sync on reading-status change", () =>
       sharedAt: null,
     });
 
-    const res = await patch({ bookReading: { status: "read" } });
+    const res = await patch({ bookReading });
 
     expect(res.status).toBe(200);
     expect(syncCalls()).toHaveLength(1);

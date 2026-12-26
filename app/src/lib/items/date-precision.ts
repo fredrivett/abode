@@ -42,29 +42,44 @@ export function formatReadingDate(
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * The day a stored reading date stands for, as its UTC midnight, wherever this
+ * runs. A day date is stored as the instant the owner picked — local midnight
+ * from the calendar, or the moment they tapped Today — so reading it in another
+ * timezone can land on the wrong day. A calendar pick (whole minutes, no
+ * seconds) lies within ±12h of its date's UTC midnight, so it rounds to the
+ * nearest; a Today tap is a real moment, best read in UTC. Month and year dates
+ * are already a UTC midnight. Picks made at UTC+13 or +14 land a day early: the
+ * instant alone can't tell them from UTC-11. Mirrored by {@link readingDaySql}.
+ */
+export function readingDay(date: Date): Date {
+  const isCalendarPick =
+    date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0;
+  const midnight = Math.floor(date.getTime() / DAY_MS) * DAY_MS;
+  // Past noon UTC means the next day's midnight is nearer (noon itself stays)
+  const isNextDay = isCalendarPick && date.getTime() - midnight > DAY_MS / 2;
+  return new Date(isNextDay ? midnight + DAY_MS : midnight);
+}
+
+/** {@link readingDay} in SQL, for a timestamp column. */
+export function readingDaySql(column: string): string {
+  return `date_trunc('day', CASE
+    WHEN date_trunc('minute', ${column}) = ${column}
+    THEN ${column} + interval '12 hours' - interval '1 millisecond'
+    ELSE ${column}
+  END)`;
+}
+
+/**
  * {@link formatReadingDate} for anyone but the owner, in any timezone (public
- * pages, share cards rendered on the server). A day date is stored as the
- * instant the owner picked — local midnight from the calendar, or the moment
- * they tapped Today — so reading it in another timezone can land on the wrong
- * day. A calendar pick (whole minutes, no seconds) lies within ±12h of its
- * date's UTC midnight, so it rounds to the nearest; a Today tap is a real
- * moment, best read in UTC. Deterministic, so server and client agree.
+ * pages, share cards rendered on the server). Deterministic (see
+ * {@link readingDay}), so server and client agree.
  */
 export function formatPublicReadingDate(
   iso: string,
   precision: DatePrecisionValue,
 ): string {
   if (precision !== "day") return formatReadingDate(iso, precision);
-  const date = new Date(iso);
-  const isCalendarPick =
-    date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0;
-  // Past noon UTC means the next day's midnight is nearer (noon itself stays)
-  const sinceMidnight =
-    date.getTime() - Math.floor(date.getTime() / DAY_MS) * DAY_MS;
-  const day =
-    isCalendarPick && sinceMidnight > DAY_MS / 2
-      ? new Date(date.getTime() + DAY_MS)
-      : date;
+  const day = readingDay(new Date(iso));
   return `${day.getUTCDate()} ${MONTH_LABELS[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
 }
 

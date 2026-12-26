@@ -11,6 +11,7 @@ import {
   SourceType,
   type SourceType as SourceTypeType,
 } from "@prisma/client";
+import { ITEM_FILTER_DATE_SQL } from "@/lib/items/item-date";
 import {
   getColorNames,
   getNearestColorName,
@@ -591,7 +592,7 @@ export function buildLocationCondition(
 
 /**
  * Build SQL WHERE conditions for date filters (AND'd together).
- * Uses capture_date with fallback to created_at.
+ * Compares the date ITEM_DATES gives the item, or else when it was saved.
  *
  * Must mirror `matchesDateFilter` in rooms/room-matcher.ts: "is" matches the
  * whole (UTC) day, "before"/"after"/"between" compare against the timestamp
@@ -605,11 +606,7 @@ export function buildDateCondition(
   const sqlParams: unknown[] = [];
   let paramIndex = startParamIndex;
 
-  // Use capture_date if available, fallback to created_at
-  const dateExpr = `COALESCE(
-    (SELECT iid.capture_date FROM item_image_details iid WHERE iid.item_id = items.id),
-    items.created_at
-  )`;
+  const dateExpr = ITEM_FILTER_DATE_SQL;
   const param = (value: string) => {
     sqlParams.push(value);
     return `$${paramIndex++}`;

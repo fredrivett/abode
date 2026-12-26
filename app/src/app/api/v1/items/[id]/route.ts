@@ -160,11 +160,13 @@ async function handlePATCH(
       JSON.stringify(userTags.slice().sort()) !==
         JSON.stringify(existingItem.userTags.slice().sort());
 
-    // Reading-status writes change the `@status:` facet, which drives smart-room
-    // (incl. auto book shelf) membership — so they must re-sync too. Presence of
-    // the field is enough; a same-value write just re-runs an idempotent sync.
-    const bookStatusChanged =
-      bookReading !== undefined && bookReading.status !== undefined;
+    // A book's status drives `@status:` and its finished date `@date:`, which
+    // decide smart-room (incl. auto book shelf) membership — so they must re-sync
+    // too. Presence of the field is enough; a same-value write just re-runs an
+    // idempotent sync.
+    const bookFiltersChanged =
+      bookReading?.status !== undefined ||
+      bookReading?.finishedAt !== undefined;
     const articleReadChanged =
       articleReading !== undefined && articleReading.read !== undefined;
 
@@ -175,7 +177,7 @@ async function handlePATCH(
       (excludeFromPublicRooms !== undefined &&
         excludeFromPublicRooms !== existingItem.excludeFromPublicRooms) ||
       userTagsChanged ||
-      bookStatusChanged ||
+      bookFiltersChanged ||
       articleReadChanged;
 
     const updatedItem = await db.item.update({

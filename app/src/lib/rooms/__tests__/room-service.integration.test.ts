@@ -6,7 +6,7 @@ import {
   buildFilterConditions,
   type ParsedFilters,
 } from "@/lib/search/query-builder";
-import type { Filter } from "@/lib/search/types";
+import type { DateOperator, Filter } from "@/lib/search/types";
 
 describe("Room Service Integration", () => {
   // Reset the database before each test to ensure isolation
@@ -643,6 +643,50 @@ describe("Room Service Integration", () => {
     });
   });
 
+  const sqlMatchIds = async (
+    userId: string,
+    parsed: ParsedFilters,
+  ): Promise<Set<string>> => {
+    const { read } = await import("@/lib/db");
+    const { conditions, params } = buildFilterConditions(userId, parsed, {
+      alias: "i",
+    });
+    const rows = await read.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT i.id FROM items i WHERE ${conditions.join(" AND ")}`,
+      ...params,
+    );
+    return new Set(rows.map((r) => r.id));
+  };
+
+  const membershipIds = async (
+    userId: string,
+    roomFilters: Filter[],
+  ): Promise<Set<string>> => {
+    const { write, read } = await import("@/lib/db");
+    const { syncRoomItems } = await import("@/lib/rooms/room-service");
+    const room = await write.room.create({
+      data: {
+        userId,
+        name: "Parity",
+        type: "smart",
+        filters: roomFilters as unknown as Prisma.InputJsonValue,
+        visibility: "private",
+      },
+    });
+    await syncRoomItems(room.id, userId);
+    const members = await read.roomItem.findMany({
+      where: { roomId: room.id },
+      select: { itemId: true },
+    });
+    return new Set(members.map((m) => m.itemId));
+  };
+
+  const filter = (
+    type: Filter["type"],
+    value: string,
+    negated = false,
+  ): Filter => ({ id: `${type}-${value}`, type, value, negated });
+
   describe("status filter", () => {
     const createBook = async (
       userId: string,
@@ -750,50 +794,6 @@ describe("Room Service Integration", () => {
         await createTestItem(userId, { kind: "image" });
       };
 
-      const sqlMatchIds = async (
-        userId: string,
-        parsed: ParsedFilters,
-      ): Promise<Set<string>> => {
-        const { read } = await import("@/lib/db");
-        const { conditions, params } = buildFilterConditions(userId, parsed, {
-          alias: "i",
-        });
-        const rows = await read.$queryRawUnsafe<{ id: string }[]>(
-          `SELECT i.id FROM items i WHERE ${conditions.join(" AND ")}`,
-          ...params,
-        );
-        return new Set(rows.map((r) => r.id));
-      };
-
-      const membershipIds = async (
-        userId: string,
-        roomFilters: Filter[],
-      ): Promise<Set<string>> => {
-        const { write, read } = await import("@/lib/db");
-        const { syncRoomItems } = await import("@/lib/rooms/room-service");
-        const room = await write.room.create({
-          data: {
-            userId,
-            name: "Parity",
-            type: "smart",
-            filters: roomFilters as unknown as Prisma.InputJsonValue,
-            visibility: "private",
-          },
-        });
-        await syncRoomItems(room.id, userId);
-        const members = await read.roomItem.findMany({
-          where: { roomId: room.id },
-          select: { itemId: true },
-        });
-        return new Set(members.map((m) => m.itemId));
-      };
-
-      const filter = (
-        type: Filter["type"],
-        value: string,
-        negated = false,
-      ): Filter => ({ id: `${type}-${value}`, type, value, negated });
-
       it.each([
         {
           name: "unread",
@@ -860,6 +860,177 @@ describe("Room Service Integration", () => {
         },
       );
     });
+  });
+
+  // `@date:` is implemented in SQL for search and in memory for membership, so
+  // both are held to the same expected items
+  describe("date filter", () => {
+    const SAVED = new Date("2024-03-01T09:00:00.000Z");
+    const ITEMS: Record<
+      string,
+      Omit<Prisma.ItemUncheckedCreateInput, "userId" | "sourceType">
+    > = {
+      // Stored as the picker sends it: local midnight, 23:00 UTC the day before
+      "finished 10 June, picked in London": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2026-06-09T23:00:00.000Z"),
+          },
+        },
+      },
+      "stopped 10 June, picked in San Francisco": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "dnf",
+            finishedAt: new Date("2026-06-10T07:00:00.000Z"),
+          },
+        },
+      },
+      "finished 9 June, by tapping Today late": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2026-06-09T21:22:13.512Z"),
+          },
+        },
+      },
+      "finished some time in May 2026": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2026-05-01"),
+            finishedAtPrecision: "month",
+          },
+        },
+      },
+      "finished some time in 2025": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2025-01-01"),
+            finishedAtPrecision: "year",
+          },
+        },
+      },
+      "being re-read, finished 10 June before": {
+        kind: "book",
+        bookDetails: {
+          create: { status: "reading", finishedAt: new Date("2026-06-10") },
+        },
+      },
+      "status cleared, finished 10 June": {
+        kind: "book",
+        bookDetails: {
+          create: { status: null, finishedAt: new Date("2026-06-10") },
+        },
+      },
+      "read, no finished date": {
+        kind: "book",
+        bookDetails: { create: { status: "read" } },
+      },
+      "photo taken 10 June, late": {
+        kind: "image",
+        imageDetails: {
+          create: { captureDate: new Date("2026-06-10T23:00:00.000Z") },
+        },
+      },
+      "article whose cover was taken 10 June": {
+        kind: "article",
+        imageDetails: { create: { captureDate: new Date("2026-06-10") } },
+      },
+      "unclassified, taken 10 June": {
+        kind: null,
+        imageDetails: { create: { captureDate: new Date("2026-06-10") } },
+      },
+    };
+    const JUNE_10 = [
+      "finished 10 June, picked in London",
+      "stopped 10 June, picked in San Francisco",
+      "photo taken 10 June, late",
+    ];
+    const JUNE_9 = "finished 9 June, by tapping Today late";
+    // A date known to the month or year counts as its first day
+    const MAY = "finished some time in May 2026";
+    const IN_2025 = "finished some time in 2025";
+    const except = (titles: string[]) =>
+      Object.keys(ITEMS).filter((title) => !titles.includes(title));
+
+    it.each([
+      { operator: "is", value: "2026-06-10", expected: JUNE_10 },
+      { operator: "is", value: "2026-06-09", expected: [JUNE_9] },
+      {
+        operator: "is",
+        value: "2026-06-10",
+        negated: true,
+        expected: except(JUNE_10),
+      },
+      { operator: "after", value: "2026-06-10", expected: JUNE_10 },
+      {
+        operator: "before",
+        value: "2026-06-09",
+        expected: except(JUNE_10),
+      },
+      {
+        operator: "between",
+        value: "2026-06-09",
+        endDate: "2026-06-11",
+        expected: [...JUNE_10, JUNE_9],
+      },
+      {
+        operator: "is",
+        value: "2024-03-01",
+        expected: except([...JUNE_10, JUNE_9, MAY, IN_2025]),
+      },
+      { operator: "is", value: "2026-05-01", expected: [MAY] },
+      { operator: "is", value: "2026-05-15", expected: [] },
+      { operator: "is", value: "2025-01-01", expected: [IN_2025] },
+    ] satisfies {
+      operator: DateOperator;
+      value: string;
+      endDate?: string;
+      negated?: boolean;
+      expected: string[];
+    }[])(
+      "search and rooms agree on $operator $value (negated: $negated)",
+      async ({ operator, value, endDate, negated = false, expected }) => {
+        const { write } = await import("@/lib/db");
+        const user = await createTestUser();
+        const titleById = new Map<string, string>();
+        for (const [title, data] of Object.entries(ITEMS)) {
+          const item = await write.item.create({
+            data: {
+              ...data,
+              userId: user.id,
+              sourceType: "upload",
+              createdAt: SAVED,
+            },
+          });
+          titleById.set(item.id, title);
+        }
+        const titles = (ids: Set<string>) =>
+          [...ids].map((id) => titleById.get(id)).sort();
+
+        const found = await sqlMatchIds(user.id, {
+          date: [{ operator, value, endDate, negated }],
+        });
+        const members = await membershipIds(user.id, [
+          {
+            ...filter("date", value, negated),
+            dateOperator: operator,
+            endDate,
+          },
+        ]);
+
+        expect(titles(found)).toEqual([...expected].sort());
+        expect(titles(members)).toEqual([...expected].sort());
+      },
+    );
   });
 
   describe("getRoomById", () => {
