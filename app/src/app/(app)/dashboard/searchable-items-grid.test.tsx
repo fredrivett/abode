@@ -236,6 +236,18 @@ describe("SearchableItemsGrid", () => {
     expect(captured.isSearchPending).toBe(true);
     // The grid lays out afresh when the new results land, not before
     expect(captured.listKey).toBe("search-a");
+
+    mockUseSearchResults.mockReturnValue(
+      makeSearchResults({
+        searchKey: "search-b",
+        hasActiveSearch: true,
+        hasReceivedResults: true,
+        items: [item("match-a")],
+        total: 1,
+      }),
+    );
+    rerenderGrid(rerender);
+    expect(captured.listKey).toBe("search-b");
   });
 
   it("wires the search's own pagination when a filter is active", () => {
