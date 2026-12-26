@@ -46,6 +46,7 @@ vi.mock("@/lib/use-processing-poll", () => ({
 
 type CapturedProps = {
   items: Item[];
+  listKey?: string;
   showComposer?: boolean;
   isSearchPending?: boolean;
   hasMore?: boolean;
@@ -88,6 +89,7 @@ type SearchResults = ReturnType<typeof mockUseSearchResults>;
 
 function makeSearchResults(overrides: Partial<SearchResults>): SearchResults {
   return {
+    searchKey: "search-a",
     isLoading: false,
     isSearching: false,
     hasReceivedResults: false,
@@ -213,10 +215,12 @@ describe("SearchableItemsGrid", () => {
     );
     const { rerender } = renderGrid();
     expect(captured.items.map((i) => i.id)).toEqual(["match-a"]);
+    expect(captured.listKey).toBe("search-a");
 
     // Next keystroke: a new query is in flight (previous items still held)
     mockUseSearchResults.mockReturnValue(
       makeSearchResults({
+        searchKey: "search-b",
         hasActiveSearch: true,
         isSearching: true,
         items: [item("match-a")],
@@ -230,6 +234,20 @@ describe("SearchableItemsGrid", () => {
     expect(captured.items.map((i) => i.id)).toEqual(["match-a"]);
     expect(captured.showComposer).toBe(false);
     expect(captured.isSearchPending).toBe(true);
+    // The grid lays out afresh when the new results land, not before
+    expect(captured.listKey).toBe("search-a");
+
+    mockUseSearchResults.mockReturnValue(
+      makeSearchResults({
+        searchKey: "search-b",
+        hasActiveSearch: true,
+        hasReceivedResults: true,
+        items: [item("match-a")],
+        total: 1,
+      }),
+    );
+    rerenderGrid(rerender);
+    expect(captured.listKey).toBe("search-b");
   });
 
   it("wires the search's own pagination when a filter is active", () => {

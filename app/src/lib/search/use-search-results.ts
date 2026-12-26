@@ -246,6 +246,8 @@ export function useSearchResults(searchState: SearchState) {
   const items = useMemo(() => pages.flatMap((page) => page.items), [pages]);
 
   return {
+    /** Identifies the search `items` belong to once `isSearching` is false */
+    searchKey: JSON.stringify(debouncedParams),
     isLoading:
       hasActiveSearch &&
       (isFetchingNextPage || (query.isPending && query.isFetching)),
