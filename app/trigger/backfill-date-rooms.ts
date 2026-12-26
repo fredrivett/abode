@@ -1,15 +1,19 @@
 /**
  * One-time re-sync of smart rooms with a date filter, whose members were chosen
- * before `@date:` used the date a book was finished. Safe to re-run: a sync only
- * adds and removes what differs.
+ * before `@date:` used the date a book was finished. Queues one sync per room,
+ * so each retries and reports on its own. Safe to re-run: a sync only adds and
+ * removes what differs.
  *
  * Run once after deploying. Trigger manually from the Trigger.dev dashboard.
  */
 
 import { logger, task } from "@trigger.dev/sdk";
 import db from "@/lib/db";
+import { chunk } from "@/lib/pagination";
 import { captureServerException } from "@/lib/posthog-server";
-import { syncRoomItems } from "@/lib/rooms";
+import { syncRoomItemsTask } from "./sync-room-items";
+
+const BATCH_SIZE = 500;
 
 export const backfillDateRoomsTask = task({
   id: "backfill-date-rooms",
@@ -19,7 +23,7 @@ export const backfillDateRoomsTask = task({
     minTimeoutInMs: 1000,
     maxTimeoutInMs: 30000,
   },
-  maxDuration: 1800,
+  maxDuration: 300,
   onFailure: async ({ error }) => {
     captureServerException(error, undefined, { task: "backfill-date-rooms" });
   },
@@ -29,17 +33,13 @@ export const backfillDateRoomsTask = task({
       select: { id: true, userId: true },
     });
 
-    let added = 0;
-    let removed = 0;
-    for (const room of rooms) {
-      const result = await syncRoomItems(room.id, room.userId);
-      added += result.added;
-      removed += result.removed;
+    for (const batch of chunk(rooms, BATCH_SIZE)) {
+      await syncRoomItemsTask.batchTrigger(
+        batch.map(({ id, userId }) => ({ payload: { roomId: id, userId } })),
+      );
     }
 
-    logger.info(
-      `Backfill complete: ${rooms.length} rooms, ${added} added, ${removed} removed`,
-    );
-    return { success: true, rooms: rooms.length, added, removed };
+    logger.info(`Queued a sync for ${rooms.length} rooms`);
+    return { success: true, rooms: rooms.length };
   },
 });
