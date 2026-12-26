@@ -47,6 +47,8 @@ Date filters support special operators:
 - `@date:<2024-01-15` — before this date
 - `@date:2024-01-01..2024-01-31` — date range
 
+The date is when you finished a book, when a photo was taken, or when you saved anything else (or a book or photo without that date). If you only gave a book's month or year, it counts as the first day of it, so a book finished in "2024" is dated 1 January 2024.
+
 ## Negating Filters
 
 Prefix a filter with `-` to exclude items matching that filter.
