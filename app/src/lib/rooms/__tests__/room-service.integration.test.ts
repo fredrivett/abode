@@ -898,6 +898,26 @@ describe("Room Service Integration", () => {
           },
         },
       },
+      "finished some time in May 2026": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2026-05-01"),
+            finishedAtPrecision: "month",
+          },
+        },
+      },
+      "finished some time in 2025": {
+        kind: "book",
+        bookDetails: {
+          create: {
+            status: "read",
+            finishedAt: new Date("2025-01-01"),
+            finishedAtPrecision: "year",
+          },
+        },
+      },
       "being re-read, finished 10 June before": {
         kind: "book",
         bookDetails: {
@@ -935,6 +955,9 @@ describe("Room Service Integration", () => {
       "photo taken 10 June, late",
     ];
     const JUNE_9 = "finished 9 June, by tapping Today late";
+    // A date known to the month or year counts as its first day
+    const MAY = "finished some time in May 2026";
+    const IN_2025 = "finished some time in 2025";
     const except = (titles: string[]) =>
       Object.keys(ITEMS).filter((title) => !titles.includes(title));
 
@@ -962,8 +985,11 @@ describe("Room Service Integration", () => {
       {
         operator: "is",
         value: "2024-03-01",
-        expected: except([...JUNE_10, JUNE_9]),
+        expected: except([...JUNE_10, JUNE_9, MAY, IN_2025]),
       },
+      { operator: "is", value: "2026-05-01", expected: [MAY] },
+      { operator: "is", value: "2026-05-15", expected: [] },
+      { operator: "is", value: "2025-01-01", expected: [IN_2025] },
     ] satisfies {
       operator: DateOperator;
       value: string;

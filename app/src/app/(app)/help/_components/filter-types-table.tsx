@@ -8,7 +8,7 @@ const filterTypeDescriptions: Record<FilterType, string> = {
   object: "Detected objects in images",
   color: "Dominant colors in images",
   source: "Where the item came from",
-  date: "When a book was finished, a photo was taken, or any other item was saved",
+  date: "When a book was finished or a photo was taken, or else when the item was saved",
   location: "Where the item was taken",
   status: "Reading status of articles and books",
 };

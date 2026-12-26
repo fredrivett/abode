@@ -48,7 +48,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * timezone can land on the wrong day. A calendar pick (whole minutes, no
  * seconds) lies within ±12h of its date's UTC midnight, so it rounds to the
  * nearest; a Today tap is a real moment, best read in UTC. Month and year dates
- * are already a UTC midnight. Mirrored by {@link readingDaySql}.
+ * are already a UTC midnight. Picks made at UTC+13 or +14 land a day early: the
+ * instant alone can't tell them from UTC-11. Mirrored by {@link readingDaySql}.
  */
 export function readingDay(date: Date): Date {
   const isCalendarPick =
