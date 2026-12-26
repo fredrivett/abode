@@ -57,7 +57,7 @@ Prefix a filter with `-` to exclude items matching that filter.
 
 ## Order of Results
 
-When you use only filters, results are newest first: books by the date you finished them, photos by the date they were taken, and everything else (or a book or photo without that date) by when you saved it. A color search by hex code puts the closest colors first. When you type words, the best matches come first.
+When you use only filters, results are newest first: books by the date you finished them, photos by the date they were taken, and everything else (or a book or photo without that date) by when you saved it. A color search by hex code starts with the closest colors. When you type words, the best matches come first.
 
 ## Hiding Types From Home
 
