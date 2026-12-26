@@ -48,6 +48,12 @@ export type MasonryGridProps<T> = {
   minColumnWidth: number;
   gap: number;
   /**
+   * Which list `items` is. Items keep their columns while it stays the same; a
+   * different list (a search's results) lays out from scratch, so its order
+   * shows.
+   */
+  listKey?: string;
+  /**
    * Animate moves and size changes (and grow-in, below). Never on the first
    * layout or a column-count change, which would cascade every card.
    */
@@ -75,6 +81,7 @@ export function MasonryGrid<T>({
   renderItem,
   minColumnWidth,
   gap,
+  listKey,
   animate = false,
   shouldGrowIn,
   className,
@@ -116,6 +123,7 @@ export function MasonryGrid<T>({
   // The last layout that reached the screen: frames keep their columns across
   // layouts, and animation only runs relative to a committed layout
   const committedRef = useRef<MasonryLayout | null>(null);
+  const committedListKeyRef = useRef(listKey);
 
   let layout: MasonryLayout | null = null;
   let transition: string | undefined;
@@ -134,7 +142,10 @@ export function MasonryGrid<T>({
       columnCount,
       columnWidth,
       gap,
-      previous: committed ?? undefined,
+      previous:
+        committed && committedListKeyRef.current === listKey
+          ? committed
+          : undefined,
     });
     const geometryChanged =
       committed !== null &&
@@ -147,7 +158,9 @@ export function MasonryGrid<T>({
   }
 
   useIsomorphicLayoutEffect(() => {
-    if (layout) committedRef.current = layout;
+    if (!layout) return;
+    committedRef.current = layout;
+    committedListKeyRef.current = listKey;
   });
 
   const committedKeys = committedRef.current?.columns;
