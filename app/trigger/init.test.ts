@@ -4,17 +4,24 @@ import { describe, expect, it, vi } from "vitest";
 // the module loads without a Trigger runtime, and capture the registered hook.
 const onStartAttempt = vi.hoisted(() => vi.fn());
 const tagsAdd = vi.hoisted(() => vi.fn());
+const middleware = vi.hoisted(() => vi.fn());
 vi.mock("@trigger.dev/sdk", () => ({
-  tasks: { onStartAttempt },
+  tasks: { onStartAttempt, middleware },
   tags: { add: tagsAdd },
 }));
 const captureServerException = vi.hoisted(() => vi.fn());
-vi.mock("../src/lib/posthog-server", () => ({ captureServerException }));
+const flushPostHog = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/posthog-server", () => ({
+  captureServerException,
+  flushPostHog,
+}));
 
 import { itemRunTagsForPayload } from "./init";
 
 type Hook = (params: { payload: unknown }) => Promise<void>;
 const registeredHook = onStartAttempt.mock.calls[0][0] as Hook;
+type Middleware = (params: { next: () => Promise<void> }) => Promise<void>;
+const flushMiddleware = middleware.mock.calls[0][1] as Middleware;
 
 describe("itemRunTagsForPayload", () => {
   it("tags item + user for an item-processing payload", () => {
@@ -53,5 +60,29 @@ describe("onStartAttempt tagging hook", () => {
       registeredHook({ payload: { itemId: "i1", userId: "u1" } }),
     ).resolves.toBeUndefined();
     expect(captureServerException).toHaveBeenCalled();
+  });
+});
+
+describe("posthog-flush middleware", () => {
+  it("flushes only once the attempt (run + onFailure) has finished", async () => {
+    flushPostHog.mockReset().mockResolvedValue(undefined);
+    let finishAttempt = () => {};
+    const attempt = flushMiddleware({
+      next: () => new Promise<void>((resolve) => (finishAttempt = resolve)),
+    });
+    await Promise.resolve();
+    expect(flushPostHog).not.toHaveBeenCalled();
+    finishAttempt();
+    await attempt;
+    expect(flushPostHog).toHaveBeenCalledTimes(1);
+  });
+
+  it("still flushes when the attempt throws, and rethrows its error", async () => {
+    flushPostHog.mockReset().mockResolvedValue(undefined);
+    const error = new Error("run failed");
+    await expect(
+      flushMiddleware({ next: () => Promise.reject(error) }),
+    ).rejects.toBe(error);
+    expect(flushPostHog).toHaveBeenCalledTimes(1);
   });
 });

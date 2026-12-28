@@ -54,6 +54,34 @@ export function captureServerException(
   });
 }
 
+// posthog-node's own request timeout and retries can outlast this many times
+// over; a stalled PostHog must not hold a finished task open
+const FLUSH_TIMEOUT_MS = 5_000;
+
+/**
+ * Sends every queued event, including exceptions still being built. Never
+ * throws and gives up after `FLUSH_TIMEOUT_MS`: analytics delivery must not
+ * fail or stall the work that reported it.
+ *
+ * `captureServerException` returns before anything is sent, so a process that
+ * ends right after it (a Trigger attempt) drops the event unless this runs.
+ */
+export async function flushPostHog(): Promise<void> {
+  if (!posthogClient) return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      posthogClient.flush(),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * Flushes pending events and shuts down the PostHog client.
  */
