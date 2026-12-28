@@ -70,9 +70,27 @@ describe("item-runs", () => {
           durationMs: 2000,
           costInCents: 1,
           parentRunId: null,
+          error: null,
         },
       ],
     });
+  });
+
+  it("carries a failed run's error so admins see the cause", async () => {
+    list.mockResolvedValue([run({ id: "enrich", status: "FAILED" })]);
+    retrieve.mockResolvedValue({
+      relatedRuns: {},
+      error: {
+        name: "Error",
+        message: `429 You have no credits remaining. ${"x".repeat(600)}`,
+      },
+    });
+    const result = await listItemRuns("item_1");
+    if (result.state !== "ok") throw new Error("expected ok");
+    const { error } = result.runs[0];
+    expect(error).toMatch(/^Error: 429 You have no credits remaining\./);
+    // Bounded, so a huge provider message can't flood the page
+    expect(error).toHaveLength(500);
   });
 
   it("fills parentRunId from a per-run retrieve so children can nest", async () => {
@@ -90,6 +108,7 @@ describe("item-runs", () => {
     const result = await listItemRuns("item_1");
     if (result.state !== "ok") throw new Error("expected ok");
     expect(result.runs[0].parentRunId).toBeNull();
+    expect(result.runs[0].error).toBeNull();
   });
 
   it("coerces missing started/finished timestamps to null", async () => {

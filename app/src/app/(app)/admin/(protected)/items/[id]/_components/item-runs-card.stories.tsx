@@ -11,6 +11,7 @@ const row = (over: Partial<ItemRunRow> = {}): ItemRunRow => ({
   durationMs: 3200,
   costInCents: 2,
   parentRunId: null,
+  error: null,
   indent: 0,
   href: "https://dash.example/runs/run_abc123",
   ...over,
@@ -55,6 +56,8 @@ export const WithRuns: Story = {
           taskIdentifier: "classify-url",
           indent: 0,
           status: "FAILED",
+          error:
+            "Error: 429 You have no credits remaining. Add credits to continue using the API.",
         }),
       ],
     },
