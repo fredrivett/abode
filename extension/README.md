@@ -94,14 +94,14 @@ Config comes from `WXT_`-prefixed env vars (see `.env.example`). All are **publi
 | `WXT_SUPABASE_URL` | Supabase project URL (auth) | `http://localhost:55321` |
 | `WXT_SUPABASE_ANON_KEY` | Supabase anon/publishable key | — |
 
-`WXT_ABODE_BASE_URL` is normally left **unset** — the build derives the local-dev target from the workspace port and uses the prod URL for production builds. Set it only to override. Use `.env` for local dev and `.env.production` for a store build (WXT loads the right file per mode). A production build (`bun run build`) also drops `localhost` from `host_permissions`.
+`WXT_ABODE_BASE_URL` is normally left **unset** — the build derives the local-dev target from the workspace port and uses the prod URL for production builds. Set it only to override. Use `.env` for local dev and `.env.production` for a store build (WXT loads the right file per mode). A production build (`bun run build`) also drops `localhost` from `host_permissions`, leaving only `https://www.abode.fyi/*`. Supabase needs no host permission: auth answers the extension's origin with CORS.
 
 ## Versioning & release
 
 - The extension has **its own semver** in `package.json`, decoupled from the web app (they release on different cadences — the web app deploys continuously; extension updates are gated by Chrome review). WXT mirrors `version` into the manifest.
 - Chrome requires the manifest `version` to strictly increase and be numeric-dotted (`1.0.0` → `1.0.1`); pre-release labels only go in `version_name`.
 - Tag releases with a distinct prefix — **`extension-v1.0.0`** — so they're distinguishable from web-app tags in this repo.
-- Package for the store with `bun run zip`.
+- Package for the store with `bun run zip`, or download the **abode-extension-chrome-store-zip** artifact from an Extension Build run on `main` (built with the production config) and upload the zip inside it. A store install hides "Check for updates", since Chrome updates it.
 - Because installed extensions update lazily, the `/api/v1` contract must stay **backward-compatible** with shipped versions — favour additive API changes; only break behind a new API version.
 
 ## Project layout

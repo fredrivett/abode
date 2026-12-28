@@ -66,6 +66,8 @@ const versionName = `${readPkgVersion()} · ${
 // https://wxt.dev/api/config.html
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  // Store upload name; the default uses version_name, which has spaces and "·"
+  zip: { artifactTemplate: "abode-extension-{{packageVersion}}-{{browser}}.zip" },
   vite: () => ({
     plugins: [tailwindcss()],
     define: {
@@ -100,13 +102,12 @@ export default defineConfig({
       "storage",
       "notifications",
     ],
+    // abode's own origin only. Supabase auth needs no host permission: it
+    // answers extension origins with CORS, like any site using supabase-js, and
+    // a broad *.supabase.co grant slows Chrome Web Store review.
     host_permissions: isLocal
-      ? [
-          "http://localhost/*",
-          "https://www.abode.fyi/*",
-          "https://*.supabase.co/*",
-        ]
-      : ["https://www.abode.fyi/*", "https://*.supabase.co/*"],
+      ? ["http://localhost/*", "https://www.abode.fyi/*"]
+      : ["https://www.abode.fyi/*"],
     commands: {
       "save-page": {
         suggested_key: {
