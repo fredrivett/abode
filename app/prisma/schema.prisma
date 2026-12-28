@@ -136,6 +136,7 @@ enum ProcessingErrorReason {
   enqueue_failed // the background run was never enqueued (tasks.trigger threw at save time)
   file_unreadable // uploaded file is damaged, password-protected or not what its type claims (e.g. a PDF)
   document_too_long // uploaded document is past the page safety ceiling (MAX_PDF_PAGES)
+  analysis_blocked // the AI provider's content filter cut off or refused the analysis; the same input is stopped again
   unknown // catch-all
 }
 

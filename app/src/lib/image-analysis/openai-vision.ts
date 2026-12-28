@@ -1,7 +1,9 @@
+import type { ProcessingErrorReason } from "@prisma/client";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { retryTransient } from "../ai/retry-transient";
 import { getOpenAiClient } from "../embeddings";
+import { ProcessingFailure } from "../items/processing-error";
 import { createLogger } from "../logger.server";
 
 const log = createLogger("lib/openai-vision");
@@ -45,16 +47,21 @@ export type OpenAIVisionAnalysisResult = {
 
 /**
  * A vision call that was billed but whose response was unusable (truncated,
- * empty or off-schema). Carries the usage so the caller can still record the
- * spend before failing.
+ * blocked, empty or off-schema). Carries the usage so the caller can still
+ * record the spend before failing, and the failure reason: `analysis_blocked`
+ * when the provider stopped or refused the response, which the same image
+ * meets again, so the task doesn't pay for a second attempt.
  */
-export class BilledVisionError extends Error {
+export class BilledVisionError extends ProcessingFailure {
   constructor(
     message: string,
     readonly billed: Pick<OpenAIVisionAnalysisResult, "usage" | "model">,
-    options?: ErrorOptions,
+    {
+      reason = "unknown",
+      cause,
+    }: { reason?: ProcessingErrorReason; cause?: unknown } = {},
   ) {
-    super(message, options);
+    super(reason, message, { cause });
     this.name = "BilledVisionError";
   }
 }
@@ -159,27 +166,47 @@ export async function analyzeImageWithOpenAI(
       completionTokens: tokens("completion_tokens"),
       totalTokens: tokens("total_tokens"),
     };
-    const billedError = (message: string, cause?: unknown) =>
+    const billedError = (
+      message: string,
+      options?: { reason?: ProcessingErrorReason; cause?: unknown },
+    ) =>
       new BilledVisionError(
         message,
         { usage, model: completion.model },
-        { cause },
+        options,
       );
 
     const choice = completion.choices[0];
     if (choice?.finish_reason === "length") {
       throw billedError("OpenAI vision response truncated even without OCR");
     }
+    // The provider cut the response off or the model declined: in practice an
+    // image of a long published passage, stopped while ocrText recites it. The
+    // same image is stopped again, so these fail for good
+    if (choice?.finish_reason === "content_filter") {
+      throw billedError(
+        "OpenAI's content filter cut off the vision response partway through",
+        { reason: "analysis_blocked" },
+      );
+    }
+    if (choice?.message.refusal) {
+      throw billedError(
+        `OpenAI vision refused to analyse the image: ${choice.message.refusal}`,
+        { reason: "analysis_blocked" },
+      );
+    }
     if (!choice?.message.content) {
-      throw billedError("No content in OpenAI response");
+      throw billedError(
+        `No content in OpenAI vision response (finish_reason: ${choice?.finish_reason ?? "none"})`,
+      );
     }
     let parsed: OpenAIVisionResult;
     try {
       parsed = ImageAnalysisSchema.parse(JSON.parse(choice.message.content));
     } catch (error) {
       throw billedError(
-        "OpenAI vision response didn't match the schema",
-        error,
+        `OpenAI vision response didn't match the schema (finish_reason: ${choice.finish_reason})`,
+        { cause: error },
       );
     }
     const analysis = truncated || !ocr ? { ...parsed, ocrText: null } : parsed;

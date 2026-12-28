@@ -132,6 +132,10 @@ describe("isPermanentFailure", () => {
     expect(
       isPermanentFailure(new ProcessingFailure("unsupported_content")),
     ).toBe(true);
+    // The AI provider stops the same input again
+    expect(isPermanentFailure(new ProcessingFailure("analysis_blocked"))).toBe(
+      true,
+    );
   });
 
   it("is false for failures worth another attempt", () => {

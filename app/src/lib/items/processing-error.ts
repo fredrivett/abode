@@ -27,8 +27,12 @@ export class FetchError extends Error {
 export class ProcessingFailure extends Error {
   readonly reason: ProcessingErrorReason;
 
-  constructor(reason: ProcessingErrorReason, message?: string) {
-    super(message ?? `Processing failed: ${reason}`);
+  constructor(
+    reason: ProcessingErrorReason,
+    message?: string,
+    options?: ErrorOptions,
+  ) {
+    super(message ?? `Processing failed: ${reason}`, options);
     this.name = "ProcessingFailure";
     this.reason = reason;
   }
@@ -98,14 +102,16 @@ export function classifyFailureReason(error: unknown): ProcessingErrorReason {
 }
 
 // Reasons a retry moments later can't change: the source refused or lost the
-// page, or answered with something we can't use. A 429 is in source_blocked
-// too: Trigger's retry comes seconds later, well inside any rate-limit window.
+// page, or answered with something we can't use, or the AI provider's content
+// filter stopped the analysis. A 429 is in source_blocked too: Trigger's retry
+// comes seconds later, well inside any rate-limit window.
 const PERMANENT_FAILURE_REASONS: ReadonlySet<ProcessingErrorReason> = new Set([
   "source_blocked",
   "source_not_found",
   "unsupported_content",
   "file_unreadable",
   "document_too_long",
+  "analysis_blocked",
 ]);
 
 /** Whether retrying the same work can't succeed, so the run should stop now. */

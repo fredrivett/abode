@@ -9,6 +9,7 @@ const ALL_REASONS: ProcessingErrorReason[] = [
   "unsupported_content",
   "file_unreadable",
   "document_too_long",
+  "analysis_blocked",
   "unknown",
 ];
 
@@ -36,6 +37,13 @@ describe("getProcessingErrorCopy", () => {
   it("marks unreadable and over-long files as non-retryable", () => {
     expect(getProcessingErrorCopy("file_unreadable").retryable).toBe(false);
     expect(getProcessingErrorCopy("document_too_long").retryable).toBe(false);
+  });
+
+  it("says what stopped a blocked analysis, without offering a retry", () => {
+    const copy = getProcessingErrorCopy("analysis_blocked");
+    expect(copy.retryable).toBe(false);
+    expect(copy.message).not.toBe(getProcessingErrorCopy("unknown").message);
+    expect(copy.message).toContain("image");
   });
 
   it("marks unreachable/unknown as retryable", () => {
