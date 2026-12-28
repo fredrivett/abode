@@ -1,16 +1,9 @@
-import type { ProcessingErrorReason } from "@prisma/client";
+import { ProcessingErrorReason } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { getProcessingErrorCopy } from "./processing-error-copy";
 
-const ALL_REASONS: ProcessingErrorReason[] = [
-  "source_blocked",
-  "source_not_found",
-  "source_unreachable",
-  "unsupported_content",
-  "file_unreadable",
-  "document_too_long",
-  "unknown",
-];
+// Every enum value, so a new reason without copy fails here
+const ALL_REASONS = Object.values(ProcessingErrorReason);
 
 describe("getProcessingErrorCopy", () => {
   it("returns copy for every reason code", () => {
@@ -41,5 +34,11 @@ describe("getProcessingErrorCopy", () => {
   it("marks unreachable/unknown as retryable", () => {
     expect(getProcessingErrorCopy("source_unreachable").retryable).toBe(true);
     expect(getProcessingErrorCopy("unknown").retryable).toBe(true);
+  });
+
+  it("offers retry for an AI provider outage, which an operator fixes", () => {
+    const copy = getProcessingErrorCopy("ai_provider_unavailable");
+    expect(copy.retryable).toBe(true);
+    expect(copy.message).toMatch(/AI service/);
   });
 });

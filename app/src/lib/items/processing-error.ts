@@ -1,4 +1,5 @@
 import type { ProcessingErrorReason } from "@prisma/client";
+import { APIError } from "openai";
 import { SafeFetchError, SsrfBlockedError } from "@/lib/http/safe-fetch";
 
 /**
@@ -74,6 +75,21 @@ function isNetworkError(error: unknown): boolean {
 }
 
 /**
+ * Whether OpenAI refused the call for a reason only an operator can fix: a
+ * bad or revoked key (401/403) or no credit left (429 `insufficient_quota`).
+ * A plain 429 rate limit isn't one: it clears on its own, so it's retried.
+ */
+export function isAiProviderOutage(error: unknown): boolean {
+  if (!(error instanceof APIError)) return false;
+  if (error.status === 401 || error.status === 403) return true;
+  return (
+    error.status === 429 &&
+    (error.code === "insufficient_quota" ||
+      /no credits|quota|billing/i.test(error.message))
+  );
+}
+
+/**
  * Map an arbitrary processing error to a safe, user-facing reason code.
  * Never returns raw error text — the raw error stays in logs/PostHog.
  */
@@ -87,6 +103,10 @@ export function classifyFailureReason(error: unknown): ProcessingErrorReason {
   // an unreachable source.
   if (error instanceof SafeFetchError) return "source_unreachable";
   if (isNetworkError(error)) return "source_unreachable";
+  // Any refusal from the AI provider, including a rate limit that outlasted
+  // the retries — never the source's fault, so never `source_*`
+  if (error instanceof APIError && [401, 403, 429].includes(error.status ?? 0))
+    return "ai_provider_unavailable";
 
   // Fallback: legacy errors thrown as `Failed to fetch URL: <status>`
   if (error instanceof Error) {
@@ -113,5 +133,6 @@ export function isPermanentFailure(error: unknown): boolean {
   // Every safe-fetch refusal (SSRF gate, redirect cap, oversized body) is
   // deterministic; its timeouts and network failures aren't SafeFetchErrors
   if (error instanceof SafeFetchError) return true;
+  if (isAiProviderOutage(error)) return true;
   return PERMANENT_FAILURE_REASONS.has(classifyFailureReason(error));
 }
